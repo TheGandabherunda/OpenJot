@@ -4,12 +4,17 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart' as crypto;
-import 'package:cryptography/dart.dart' as crypto_dart;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:hive/hive.dart';
-import 'package:pointycastle/export.dart';
+import 'package:pointycastle/api.dart'
+    show AEADParameters, InvalidCipherTextException, KeyParameter;
+import 'package:pointycastle/block/aes.dart';
+import 'package:pointycastle/block/modes/gcm.dart';
+import 'package:pointycastle/digests/sha256.dart';
+import 'package:pointycastle/key_derivators/api.dart' show Pbkdf2Parameters;
+import 'package:pointycastle/key_derivators/pbkdf2.dart';
+import 'package:pointycastle/macs/hmac.dart';
 
 /// HiveCipher implementation backed by AES-256-GCM.
 ///
@@ -161,17 +166,11 @@ class CryptoService {
     int iterations,
   ) {
     final saltCopy = Uint8List.fromList(salt);
-    return Isolate.run(() async {
-      final pbkdf2 = crypto_dart.DartPbkdf2(
-        macAlgorithm: crypto.Hmac.sha256(),
-        iterations: iterations,
-        bits: keyLengthBytes * 8,
-      );
-      final secretKey = await pbkdf2.deriveKeyFromPassword(
-        password: password,
-        nonce: saltCopy,
-      );
-      return Uint8List.fromList(await secretKey.extractBytes());
+    final passwordBytes = Uint8List.fromList(utf8.encode(password));
+    return Isolate.run(() {
+      final derivator = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
+        ..init(Pbkdf2Parameters(saltCopy, iterations, keyLengthBytes));
+      return derivator.process(passwordBytes);
     });
   }
 
@@ -212,18 +211,36 @@ class CryptoService {
     }
     final keyCopy = Uint8List.fromList(key);
     final plaintextCopy = Uint8List.fromList(plaintext);
-    final aadCopy = aad != null ? Uint8List.fromList(aad) : const <int>[];
+    final aadCopy = aad != null ? Uint8List.fromList(aad) : Uint8List(0);
     final nonce = randomBytes(nonceLengthBytes);
 
-    return Isolate.run(() async {
-      final aesGcm = crypto_dart.DartAesGcm.with256bits();
-      final secretBox = await aesGcm.encrypt(
-        plaintextCopy,
-        secretKey: crypto.SecretKey(keyCopy),
-        nonce: nonce,
-        aad: aadCopy,
+    return Isolate.run(() {
+      final cipher = GCMBlockCipher(AESEngine())
+        ..init(
+          true,
+          AEADParameters(
+            KeyParameter(keyCopy),
+            tagLengthBytes * 8,
+            nonce,
+            aadCopy,
+          ),
+        );
+      final out = Uint8List(
+        nonceLengthBytes + cipher.getOutputSize(plaintextCopy.length),
       );
-      return secretBox.concatenation();
+      out.setRange(0, nonceLengthBytes, nonce);
+      var written = cipher.processBytes(
+        plaintextCopy,
+        0,
+        plaintextCopy.length,
+        out,
+        nonceLengthBytes,
+      );
+      written += cipher.doFinal(out, nonceLengthBytes + written);
+      final totalLen = nonceLengthBytes + written;
+      return totalLen == out.length
+          ? out
+          : Uint8List.fromList(Uint8List.sublistView(out, 0, totalLen));
     });
   }
 
@@ -246,26 +263,33 @@ class CryptoService {
 
     final keyCopy = Uint8List.fromList(key);
     final encryptedCopy = Uint8List.fromList(encrypted);
-    final aadCopy = aad != null ? Uint8List.fromList(aad) : const <int>[];
+    final aadCopy = aad != null ? Uint8List.fromList(aad) : Uint8List(0);
 
-    return Isolate.run(() async {
-      final aesGcm = crypto_dart.DartAesGcm.with256bits();
-      final secretBox = crypto.SecretBox.fromConcatenation(
-        encryptedCopy,
-        nonceLength: nonceLengthBytes,
-        macLength: tagLengthBytes,
-        copy: false,
-      );
-      try {
-        final clear = await aesGcm.decrypt(
-          secretBox,
-          secretKey: crypto.SecretKey(keyCopy),
-          aad: aadCopy,
+    return Isolate.run(() {
+      final nonce = Uint8List.sublistView(encryptedCopy, 0, nonceLengthBytes);
+      final cipher = GCMBlockCipher(AESEngine())
+        ..init(
+          false,
+          AEADParameters(
+            KeyParameter(keyCopy),
+            tagLengthBytes * 8,
+            nonce,
+            aadCopy,
+          ),
         );
-        return clear is Uint8List ? clear : Uint8List.fromList(clear);
-      } on crypto.SecretBoxAuthenticationError catch (e) {
-        throw InvalidCipherTextException(e.toString());
-      }
+      final cipherLen = encryptedCopy.length - nonceLengthBytes;
+      final out = Uint8List(cipher.getOutputSize(cipherLen));
+      var written = cipher.processBytes(
+        encryptedCopy,
+        nonceLengthBytes,
+        cipherLen,
+        out,
+        0,
+      );
+      written += cipher.doFinal(out, written);
+      return written == out.length
+          ? out
+          : Uint8List.fromList(Uint8List.sublistView(out, 0, written));
     });
   }
 

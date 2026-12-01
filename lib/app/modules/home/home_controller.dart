@@ -78,11 +78,9 @@ class HomeController extends GetxController {
       final loader = SvgStringLoader(MoodHelper.getMoodSvgString(i));
       svg.cache.putIfAbsent(loader.cacheKey(null), () => loader.loadBytes(null));
     }
-    // Also pre-cache app icon and mood icon
+    // Also pre-cache app icon
     const iconLoader = SvgAssetLoader('assets/app_icon.svg');
     svg.cache.putIfAbsent(iconLoader.cacheKey(null), () => iconLoader.loadBytes(null));
-    const moodLoader = SvgAssetLoader(AppConstants.moodSvgPath);
-    svg.cache.putIfAbsent(moodLoader.cacheKey(null), () => moodLoader.loadBytes(null));
 
     // Pre-rasterize mood icons for buttery smooth scrolling
     rasterizeMoodIcons();

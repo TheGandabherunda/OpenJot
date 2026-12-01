@@ -72,16 +72,14 @@ class AppConstants {
   static const String paletteThemes = "Palette Themes";
   static const String customColor = "Custom Color";
 
-  static const String moodSvgPath = 'assets/mood.svg';
-
   static const List<Map<String, String>> moods = [
-    {'svg': moodSvgPath, 'label': veryUnpleasant},
-    {'svg': moodSvgPath, 'label': unpleasant},
-    {'svg': moodSvgPath, 'label': slightlyUnpleasant},
-    {'svg': moodSvgPath, 'label': neutral},
-    {'svg': moodSvgPath, 'label': slightlyPleasant},
-    {'svg': moodSvgPath, 'label': pleasant},
-    {'svg': moodSvgPath, 'label': veryPleasant},
+    {'label': veryUnpleasant},
+    {'label': unpleasant},
+    {'label': slightlyUnpleasant},
+    {'label': neutral},
+    {'label': slightlyPleasant},
+    {'label': pleasant},
+    {'label': veryPleasant},
   ];
 
   // Drafts & Auto-saves

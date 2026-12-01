@@ -16,12 +16,15 @@ import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/core/widgets/progressive_edge_blur.dart';
 import 'package:open_jot/app/routes/app_pages.dart';
 import 'package:open_jot/app/utils/mood_helper.dart';
-import 'package:timezone/data/latest_all.dart' as tz; // Updated to latest_all to support all global timezones
+import 'package:timezone/data/latest_10y.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await ProgressiveEdgeBlur.precache();
+  await Future.wait([
+    ProgressiveEdgeBlur.precache(),
+    AppTranslations.ensureInitialized(),
+  ]);
 
   tz.initializeTimeZones();
   try {

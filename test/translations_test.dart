@@ -2,10 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/core/translations/translations_en.dart';
-import 'package:open_jot/app/core/translations/translations_kn.dart';
 
 void main() {
   group('AppTranslations coverage & integrity', () {
+    setUpAll(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      await AppTranslations.ensureInitialized();
+    });
+
     final translations = AppTranslations();
     final uniqueKeys = allTranslationKeys.toSet();
 
@@ -21,6 +25,7 @@ void main() {
 
     test('Kannada (kn) has 100% non-empty key coverage and matching placeholders', () {
       expect(translations.keys.containsKey('kn'), isTrue);
+      final knTranslations = translations.keys['kn']!;
       for (final key in uniqueKeys) {
         expect(
           knTranslations.containsKey(key),

@@ -321,14 +321,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
-  cryptography:
-    dependency: "direct main"
-    description:
-      name: cryptography
-      sha256: "3eda3029d34ec9095a27a198ac9785630fe525c0eb6a49f3d575272f8e792ef0"
-      url: "https://pub.dev"
-    source: hosted
-    version: "2.9.0"
   csslib:
     dependency: transitive
     description:
@@ -854,7 +846,7 @@ packages:
     source: hosted
     version: "4.1.2"
   image:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: image
       sha256: bc13f61f0f5cb77936e78ae5dae3800f442718dac5d2bc4654f03c239230ed0c
@@ -1501,14 +1493,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.0"
-  scroll_edge_blur:
-    dependency: "direct main"
-    description:
-      name: scroll_edge_blur
-      sha256: "73862e270ccd9e82d7ecc5477f6023d0b8bc1feb42271659e37dc0a73d2bfbdc"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.1"
   shelf:
     dependency: transitive
     description:
@@ -1779,7 +1763,7 @@ packages:
     source: hosted
     version: "4.6.0"
   vector_graphics:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: vector_graphics
       sha256: "06081e4f2d8f17c306aa58989520694b463ad411bc7c7b93e76afa3e41ca17ac"

@@ -1,16 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 
-import 'translations_east_se_west_asian.dart';
 import 'translations_en.dart';
-import 'translations_european_east_other.dart';
-import 'translations_european_west.dart';
-import 'translations_kn.dart';
-import 'translations_south_asian.dart';
 
 /// Metadata describing an in-app selectable language.
 class LanguageOption {
@@ -412,12 +410,37 @@ class AppTranslations extends Translations {
       <String, Map<String, String>>{
     'en': enUSTranslations,
     'en_US': enUSTranslations,
-    'kn': knTranslations,
-    ...southAsianTranslations,
-    ...eastSeWestAsianTranslations,
-    ...europeanWestTranslations,
-    ...europeanEastOtherTranslations,
   };
+
+  static bool _initialized = false;
+
+  /// Loads all non-English locale dictionaries from the compressed
+  /// `assets/translations.json.gz` bundle once before UI construction.
+  static Future<void> ensureInitialized() async {
+    if (_initialized) return;
+    List<int> compressed;
+    try {
+      final data = await rootBundle.load('assets/translations.json.gz');
+      compressed = data.buffer.asUint8List(
+        data.offsetInBytes,
+        data.lengthInBytes,
+      );
+    } catch (_) {
+      final file = File('assets/translations.json.gz');
+      if (!file.existsSync()) return;
+      compressed = await file.readAsBytes();
+    }
+
+    final decoded = jsonDecode(utf8.decode(gzip.decode(compressed)))
+        as Map<String, dynamic>;
+    for (final entry in decoded.entries) {
+      final rawMap = entry.value as Map<String, dynamic>;
+      _allDictionaries[entry.key] = rawMap.map(
+        (k, v) => MapEntry(k, v as String),
+      );
+    }
+    _initialized = true;
+  }
 
   @override
   Map<String, Map<String, String>> get keys => _allDictionaries;

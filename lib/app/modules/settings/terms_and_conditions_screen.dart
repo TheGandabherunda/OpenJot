@@ -26,9 +26,7 @@ class TermsAndConditionsScreen extends StatelessWidget {
       'flutter_screenutil',
       'flutter_staggered_grid_view',
       'flutter_svg',
-      'vector_graphics',
       'modal_bottom_sheet',
-      'scroll_edge_blur',
       'shimmer',
       'smooth_corner',
 
@@ -45,7 +43,6 @@ class TermsAndConditionsScreen extends StatelessWidget {
       'record',
       'video_player',
       'get_thumbnail_video',
-      'image',
 
       // --- LOCATION & MAPS ---
       'flutter_map',
@@ -68,6 +65,8 @@ class TermsAndConditionsScreen extends StatelessWidget {
       'path_provider',
       'url_launcher',
       'uuid',
+      'pointycastle',
+      'flutter_secure_storage',
     ];
 
     return Scaffold(

@@ -33,10 +33,10 @@ Everything is stored securely on your device—never in the cloud.
 - **Rich Text Editor** – Create beautifully formatted journal entries with `flutter_quill`.
 - **Media Attachments** – Add images, videos, and audio recordings.
 - **Location Tagging** – Keep track of where each memory was created.
-- **Secure & Private** – Data is stored locally with Hive and can be protected with biometrics.
+- **Secure & Private** – Data is stored locally with AES-256-GCM encrypted Hive storage and can be protected with biometrics and encrypted backups.
 - **Export & Share** – Save or share entries as clean, well-formatted PDF files.
-- **Modern Interface** – A clean, minimal design focused on writing.
-- **Language Support** – Currently supports **English only**.
+- **Modern Interface** – A clean, minimal design with animated mood characters and customizable mood colors.
+- **Language Support** – Supports **55 languages** with full RTL support.
 
 ---
 
@@ -77,8 +77,6 @@ No servers. No analytics. No compromise.
 1. Download the latest APK from the [Releases Page](https://github.com/TheGandabherunda/OpenJot/releases).
 2. Install it on your Android device.
 3. Open **OpenJot** and start writing.
-
-> Note: The app currently supports **English only**.
 
 ---
 
