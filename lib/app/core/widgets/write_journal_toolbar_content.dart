@@ -2028,16 +2028,9 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                                       ],
                                     ),
                                   ),
-                                  TweenAnimationBuilder<double>(
-                                    tween: Tween<double>(end: displayIndex),
-                                    duration: const Duration(milliseconds: 260),
-                                    curve: Curves.easeOutCubic,
-                                    builder: (context, animatedProgress, _) {
-                                      return AnimatedBloubMood(
-                                        moodProgress: animatedProgress,
-                                        size: 180.w,
-                                      );
-                                    },
+                                  AnimatedBloubMood(
+                                    moodProgress: moodIndex.toDouble(),
+                                    size: 180.w,
                                   ),
                                 ],
                               ),

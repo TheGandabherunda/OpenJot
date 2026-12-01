@@ -8,14 +8,16 @@ import 'package:open_jot/app/utils/mood_helper.dart';
 
 void main() {
   group('BloubMood & MoodHelper', () {
-    test('MoodHelper generates 7 distinct flat black circular Bloub SVGs',
+    test('MoodHelper generates 7 distinct minimalist capsule emote SVGs',
         () async {
       await MoodHelper.init();
 
       final svgs = List<String>.generate(7, MoodHelper.getMoodSvgString);
-      for (final svg in svgs) {
+      for (var i = 0; i < svgs.length; i++) {
+        final svg = svgs[i];
         expect(svg, contains('<svg'));
-        expect(svg, contains('fill="${BloubGeometry.bodyHex}"'));
+        expect(svg, contains(BloubGeometry.capsuleFillHex));
+        expect(svg, contains(BloubGeometry.inkHex));
         expect(svg, isNot(contains('radialGradient')));
         // Ensure flutter_svg parses every generated SVG cleanly
         final pictureInfo = await vg.loadPicture(SvgStringLoader(svg), null);
@@ -24,21 +26,14 @@ void main() {
         pictureInfo.picture.dispose();
       }
       expect(svgs.toSet().length, equals(7));
-      // Mood 0: crying blue tears; Mood 1: sigh cloud; Mood 2: sleepy blue Z;
-      // Mood 3: circular eyes; Mood 5: cool sunglasses + sparkle; Mood 6: tongue.
-      expect(svgs[0], contains(BloubGeometry.blueAccentHex));
-      expect(svgs[1], contains(BloubGeometry.sighHex));
-      expect(svgs[2], contains(BloubGeometry.blueAccentHex));
-      expect(svgs[3], contains('<circle'));
-      expect(svgs[5], contains(BloubGeometry.sparkleHex));
-      expect(svgs[6], contains(BloubGeometry.tongueHex));
     });
 
-    test('BloubGeometry samples fractional progress and paints all effect phases cleanly',
+    test(
+        'BloubGeometry samples fractional progress and paints all effect phases cleanly',
         () async {
-      for (final p in [0.0, 0.5, 1.0, 2.0, 3.0, 4.75, 5.0, 6.0]) {
+      for (final p in [0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 4.75, 5.0, 6.0]) {
         final pose = BloubGeometry.sampleMoodProgress(p);
-        for (final phase in [0.05, 0.22, 0.45, 0.72]) {
+        for (final phase in [0.0, 0.22, 0.45, 0.72]) {
           for (final blink in [1.0, 0.0]) {
             final recorder = ui.PictureRecorder();
             final canvas = Canvas(recorder);
@@ -59,7 +54,7 @@ void main() {
         }
       }
 
-      // Also verify flat mood-colored fillColors paint cleanly for all 7 moods
+      // Also verify explicit fillColor override works cleanly across all 7 moods
       final colors = [
         const Color(0xFFAD46FF),
         const Color(0xFFF6339A),
@@ -103,6 +98,21 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(AnimatedBloubMood), findsOneWidget);
+
+      // Discrete switch triggers independent transition animation cleanly across
+      // multiple mood points without depending on fractional intermediate steps.
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: AnimatedBloubMood(moodProgress: 4.0, size: 120),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 90));
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(AnimatedBloubMood), findsOneWidget);
 

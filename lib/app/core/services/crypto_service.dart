@@ -158,6 +158,17 @@ class CryptoService {
     return bytes;
   }
 
+  /// Best-effort zeroization of sensitive byte buffers. Tolerates unmodifiable
+  /// views so cleanup blocks never throw on platform-backed buffers.
+  static void zeroBytes(Uint8List? bytes) {
+    if (bytes == null || bytes.isEmpty) return;
+    try {
+      bytes.fillRange(0, bytes.length, 0);
+    } on UnsupportedError {
+      // Read-only typed-data view; cannot be overwritten in-place.
+    }
+  }
+
   static Uint8List generateDek() => randomBytes(keyLengthBytes);
 
   static Future<Uint8List> _deriveKeyDartIsolate(
@@ -191,7 +202,7 @@ class CryptoService {
             'bits': keyLengthBytes * 8,
           },
         );
-        if (result != null) return result;
+        if (result != null) return Uint8List.fromList(result);
       } on MissingPluginException {
         // Fallback when running headless unit tests on Android environment.
       }
@@ -318,7 +329,7 @@ class CryptoService {
         iterations: iterations,
       );
     } finally {
-      kek.fillRange(0, kek.length, 0);
+      zeroBytes(kek);
     }
   }
 
@@ -344,7 +355,7 @@ class CryptoService {
         aad: salt,
       );
     } finally {
-      kek.fillRange(0, kek.length, 0);
+      zeroBytes(kek);
     }
   }
 
@@ -472,7 +483,7 @@ class CryptoService {
       result.setRange(header.length, result.length, encryptedPayload);
       return result;
     } finally {
-      key.fillRange(0, key.length, 0);
+      zeroBytes(key);
     }
   }
 
@@ -511,7 +522,7 @@ class CryptoService {
         aad: header,
       );
     } finally {
-      key.fillRange(0, key.length, 0);
+      zeroBytes(key);
     }
   }
 }

@@ -938,8 +938,6 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
   Widget _buildCenteredMoodSummary(
       int moodIndex, String description, AppThemeColors colors) {
     final safeIdx = moodIndex.clamp(0, AppConstants.moods.length - 1);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final moodColors = MoodHelper.getMoodThemeColors(safeIdx, colors, isDark);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -947,7 +945,6 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
         AnimatedBloubMood(
           moodProgress: safeIdx.toDouble(),
           size: 88.w,
-          fillColor: moodColors[1],
         ),
         SizedBox(height: 12.h),
         Text(

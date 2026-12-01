@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -40,12 +41,19 @@ class SettingsScreenController extends GetxController {
   var hideHomeStats = false.obs;
   var hideInsightsStats = false.obs;
   var localeCode = 'system'.obs;
+  Timer? _draftReloadDebounce;
 
   @override
   void onInit() {
     super.onInit();
     _loadSettings();
     _refreshBiometricAvailability();
+  }
+
+  @override
+  void onClose() {
+    _draftReloadDebounce?.cancel();
+    super.onClose();
   }
 
   Future<void> _refreshBiometricAvailability() async {
@@ -149,28 +157,43 @@ class SettingsScreenController extends GetxController {
     );
   }
 
-  void setAutoDeleteDrafts(int days) {
-    final appColors = AppTheme.colorsOf(Get.context!);
+  void setAutoDeleteDrafts(
+    int days, {
+    bool showToast = true,
+    bool debounceReload = false,
+  }) {
     autoDeleteDraftsDays.value = days;
     _hiveService.setAutoDeleteDraftsDays(days);
 
-    String message = days == -1
-        ? AppConstants.draftsNeverDeleted.tr
-        : AppConstants.draftsDeletedAfterDays.tr.replaceFirst('%d', '$days');
+    if (showToast && Get.context != null) {
+      final appColors = AppTheme.colorsOf(Get.context!);
+      final message = days == -1
+          ? AppConstants.draftsNeverDeleted.tr
+          : AppConstants.draftsDeletedAfterDays.tr.replaceFirst('%d', '$days');
 
-    CustomToast.showToast(
-      message,
-      backgroundColor: appColors.grey10,
-      textColor: appColors.grey8,
-    );
+      CustomToast.showToast(
+        message,
+        backgroundColor: appColors.grey10,
+        textColor: appColors.grey8,
+      );
+    }
 
-    if (Get.isRegistered<HomeController>()) {
-      Get.find<HomeController>().loadJournalEntries();
+    _draftReloadDebounce?.cancel();
+    void reloadHomeEntries() {
+      if (Get.isRegistered<HomeController>()) {
+        Get.find<HomeController>().loadJournalEntries();
+      }
+    }
+
+    if (debounceReload) {
+      _draftReloadDebounce =
+          Timer(const Duration(milliseconds: 350), reloadHomeEntries);
+    } else {
+      reloadHomeEntries();
     }
   }
 
-  void changeTheme(String themeValue) {
-    final appColors = AppTheme.colorsOf(Get.context!);
+  void changeTheme(String themeValue, {bool showToast = true}) {
     theme.value = themeValue;
     _hiveService.setTheme(themeValue);
 
@@ -188,11 +211,14 @@ class SettingsScreenController extends GetxController {
     }
     Get.changeThemeMode(themeMode);
 
-    CustomToast.showToast(
-      AppConstants.themeChanged.tr.replaceFirst('%s', themeValue.tr),
-      backgroundColor: appColors.grey10,
-      textColor: appColors.grey8,
-    );
+    if (showToast && Get.context != null) {
+      final appColors = AppTheme.colorsOf(Get.context!);
+      CustomToast.showToast(
+        AppConstants.themeChanged.tr.replaceFirst('%s', themeValue.tr),
+        backgroundColor: appColors.grey10,
+        textColor: appColors.grey8,
+      );
+    }
   }
 
   void changeLanguage(String code) {

@@ -24,6 +24,7 @@ import 'package:open_jot/app/core/widgets/custom_button.dart';
 import 'package:open_jot/app/core/widgets/custom_datetime_picker.dart';
 import 'package:open_jot/app/core/widgets/journal_card_grid.dart';
 import 'package:open_jot/app/core/widgets/journal_quill_styles.dart';
+import 'package:open_jot/app/core/widgets/segmented_datetime_pill.dart';
 import 'package:open_jot/app/core/widgets/text_styling_toolbar.dart';
 import 'package:open_jot/app/core/widgets/write_journal_toolbar.dart';
 import 'package:open_jot/app/core/widgets/write_journal_toolbar_content.dart';
@@ -1203,39 +1204,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         lowercasedPath.endsWith('.webm');
   }
 
-  Widget _buildHeaderPillSegment({
-    required AppThemeColors appThemeColors,
-    required BorderRadius borderRadius,
-    required VoidCallback onTap,
-    required Widget child,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        height: 34.h,
-        padding: EdgeInsets.symmetric(horizontal: 12.w),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: appThemeColors.grey5,
-          borderRadius: borderRadius,
-        ),
-        child: child,
-      ),
-    );
-  }
-
   Widget _buildHeader(AppThemeColors appThemeColors) {
-    final pillTextStyle = TextStyle(
-      fontSize: 13.5.sp,
-      fontWeight: FontWeight.w600,
-      fontFamily: AppConstants.font,
-      color: appThemeColors.grey10,
-      decoration: TextDecoration.none,
-      letterSpacing: -0.2,
-    );
-
     return SizedBox(
       width: double.infinity,
       height: kToolbarHeight,
@@ -1271,38 +1240,10 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
           ),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 56.w),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildHeaderPillSegment(
-                    appThemeColors: appThemeColors,
-                    borderRadius: const BorderRadiusDirectional.horizontal(
-                      start: Radius.circular(50),
-                      end: Radius.circular(6),
-                    ).resolve(Directionality.of(context)),
-                    onTap: () => unawaited(_showCalendarPicker()),
-                    child: Text(
-                      AppTranslations.formatDate(_selectedDate, 'MMM d'),
-                      style: pillTextStyle,
-                    ),
-                  ),
-                  SizedBox(width: 2.w),
-                  _buildHeaderPillSegment(
-                    appThemeColors: appThemeColors,
-                    borderRadius: const BorderRadiusDirectional.horizontal(
-                      start: Radius.circular(6),
-                      end: Radius.circular(50),
-                    ).resolve(Directionality.of(context)),
-                    onTap: () => unawaited(_showTimeSelector()),
-                    child: Text(
-                      AppTranslations.formatJm(_selectedDate),
-                      style: pillTextStyle,
-                    ),
-                  ),
-                ],
-              ),
+            child: SegmentedDateTimePill(
+              dateTime: _selectedDate,
+              onDateTap: () => unawaited(_showCalendarPicker()),
+              onTimeTap: () => unawaited(_showTimeSelector()),
             ),
           ),
           Align(

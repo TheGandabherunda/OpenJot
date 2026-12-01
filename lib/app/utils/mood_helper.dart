@@ -48,12 +48,12 @@ class MoodPalette {
   Color get veryLightColor => MoodHelper.hexToColor(veryLight);
 }
 
-class AppleColorPreset {
+class ColorPreset {
   final String name;
   final Color color;
   final MoodPalette palette;
 
-  const AppleColorPreset({
+  const ColorPreset({
     required this.name,
     required this.color,
     required this.palette,
@@ -350,7 +350,25 @@ class MoodHelper {
     bool isDark,
   ) {
     final clamped = moodIndex.clamp(0, _currentPalettes.length - 1);
-    final currentAccentHex = _currentPalettes[clamped].accent.toUpperCase();
+    return resolvePaletteThemeColors(
+      clamped,
+      _currentPalettes[clamped],
+      themeColors,
+      isDark,
+    );
+  }
+
+  /// Resolves the 3-element [accent (text), normal (vibrant), background (wash)]
+  /// color triplet for [palette] at [moodIndex], matching the exact colors used
+  /// in the journal mood selector.
+  static List<Color> resolvePaletteThemeColors(
+    int moodIndex,
+    MoodPalette palette,
+    AppThemeColors themeColors,
+    bool isDark,
+  ) {
+    final clamped = moodIndex.clamp(0, defaultPalettes.length - 1);
+    final currentAccentHex = palette.accent.toUpperCase();
     final defaultAccentHex = defaultPalettes[clamped].accent.toUpperCase();
 
     // Default palette colors map directly to AppTheme accent lists
@@ -437,109 +455,109 @@ class MoodHelper {
     );
   }
 
-  /// Curated Apple-style color presets.
-  static final List<AppleColorPreset> appleColorPresets = [
-    AppleColorPreset(
+  /// Curated color presets.
+  static final List<ColorPreset> colorPresets = [
+    ColorPreset(
       name: 'Purple',
       color: const Color(0xFFAF52DE),
       palette: defaultPalettes[0],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Rose',
       color: const Color(0xFFF472B6),
       palette: defaultPalettes[1],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Blue',
       color: const Color(0xFF007AFF),
       palette: defaultPalettes[2],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Teal',
       color: const Color(0xFF30B0C7),
       palette: defaultPalettes[3],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Mint',
       color: const Color(0xFF00C7BE),
       palette: defaultPalettes[4],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Green',
       color: const Color(0xFF34C759),
       palette: defaultPalettes[5],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Yellow',
       color: const Color(0xFFFFCC00),
       palette: defaultPalettes[6],
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Indigo',
       color: const Color(0xFF5856D6),
       palette: createFromColor(const Color(0xFF5856D6), name: 'Indigo'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Cyan',
       color: const Color(0xFF32ADE6),
       palette: createFromColor(const Color(0xFF32ADE6), name: 'Cyan'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Sky',
       color: const Color(0xFF0EA5E9),
       palette: createFromColor(const Color(0xFF0EA5E9), name: 'Sky'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Lime',
       color: const Color(0xFF84CC16),
       palette: createFromColor(const Color(0xFF84CC16), name: 'Lime'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Amber',
       color: const Color(0xFFF59E0B),
       palette: createFromColor(const Color(0xFFF59E0B), name: 'Amber'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Orange',
       color: const Color(0xFFFF9500),
       palette: createFromColor(const Color(0xFFFF9500), name: 'Orange'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Coral',
       color: const Color(0xFFFF6B6B),
       palette: createFromColor(const Color(0xFFFF6B6B), name: 'Coral'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Red',
       color: const Color(0xFFFF3B30),
       palette: createFromColor(const Color(0xFFFF3B30), name: 'Red'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Crimson',
       color: const Color(0xFFE11D48),
       palette: createFromColor(const Color(0xFFE11D48), name: 'Crimson'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Violet',
       color: const Color(0xFF7C3AED),
       palette: createFromColor(const Color(0xFF7C3AED), name: 'Violet'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Pink',
       color: const Color(0xFFFF2D55),
       palette: createFromColor(const Color(0xFFFF2D55), name: 'Pink'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Fuchsia',
       color: const Color(0xFFD946EF),
       palette: createFromColor(const Color(0xFFD946EF), name: 'Fuchsia'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Brown',
       color: const Color(0xFFA2845E),
       palette: createFromColor(const Color(0xFFA2845E), name: 'Brown'),
     ),
-    AppleColorPreset(
+    ColorPreset(
       name: 'Slate',
       color: const Color(0xFF64748B),
       palette: createFromColor(const Color(0xFF64748B), name: 'Slate'),
@@ -550,7 +568,7 @@ class MoodHelper {
   static final List<MoodThemePreset> themePresets = [
     const MoodThemePreset(
       name: 'Classic OpenJot',
-      description: 'The signature Apple-inspired mood palette',
+      description: 'The default balanced mood palette',
       palettes: defaultPalettes,
     ),
     MoodThemePreset(

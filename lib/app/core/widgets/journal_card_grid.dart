@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
@@ -14,7 +12,7 @@ import 'package:open_jot/app/core/widgets/journal_tile.dart';
 import 'package:open_jot/app/core/widgets/location_card_content.dart';
 import 'package:open_jot/app/core/widgets/location_map_view.dart';
 import 'package:open_jot/app/core/widgets/write_journal_toolbar_content.dart';
-import 'package:open_jot/app/modules/home/home_controller.dart';
+import 'package:open_jot/app/utils/bloub_mood.dart';
 import 'package:open_jot/app/utils/mood_helper.dart';
 import 'package:photo_manager/photo_manager.dart' hide LatLng;
 
@@ -34,34 +32,19 @@ class JournalMoodCardContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final appThemeColors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final homeController = Get.find<HomeController>();
+    final safeIdx = moodIndex.clamp(0, AppConstants.moods.length - 1);
     final moodColors = MoodHelper.getMoodThemeColors(
-      moodIndex,
+      safeIdx,
       appThemeColors,
       isDark,
     );
-    final label = (AppConstants.moods[moodIndex]['label'] ?? '').tr;
+    final label = (AppConstants.moods[safeIdx]['label'] ?? '').tr;
     final iconSize = compact ? 68.w : 104.w;
 
-    final iconWidget = Obx(() {
-      final rasterized = homeController.moodImagesLarge[moodIndex] ??
-          homeController.moodImages[moodIndex];
-      if (rasterized != null) {
-        return RawImage(
-          image: rasterized,
-          width: iconSize,
-          height: iconSize,
-          filterQuality: ui.FilterQuality.high,
-        );
-      }
-      return RepaintBoundary(
-        child: MoodHelper.buildMoodSvg(
-          moodIndex,
-          width: iconSize,
-          height: iconSize,
-        ),
-      );
-    });
+    final iconWidget = AnimatedBloubMood(
+      moodProgress: safeIdx.toDouble(),
+      size: iconSize,
+    );
 
     final decoration = MoodHelper.buildMoodWashDecoration(
       moodColors[0],

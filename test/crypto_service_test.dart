@@ -1,12 +1,16 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:open_jot/app/core/services/crypto_service.dart';
 import 'package:pointycastle/api.dart' show InvalidCipherTextException;
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('AesGcmHiveCipher', () {
     test('round-trips plaintext at arbitrary buffer offsets and empty input', () {
       final key = CryptoService.generateDek();
@@ -149,6 +153,57 @@ void main() {
         ),
         throwsA(isA<InvalidCipherTextException>()),
       );
+    });
+
+    test('zeroBytes zeroes mutable buffers and tolerates unmodifiable views', () {
+      final mutable = Uint8List.fromList([1, 2, 3, 4]);
+      CryptoService.zeroBytes(mutable);
+      expect(mutable, equals(Uint8List.fromList([0, 0, 0, 0])));
+
+      final readOnly =
+          // ignore: sdk_version_since
+          Uint8List.fromList([9, 8, 7, 6]).asUnmodifiableView();
+      expect(() => CryptoService.zeroBytes(readOnly), returnsNormally);
+      expect(readOnly, equals([9, 8, 7, 6]));
+
+      expect(() => CryptoService.zeroBytes(null), returnsNormally);
+    });
+
+    test('wrapDekWithPassword and unwrapDekWithPassword handle unmodifiable native pbkdf2 buffer', () async {
+      const channel = MethodChannel('openjot/native_crypto');
+      final fixedDerivedKey = Uint8List.fromList(
+        List.generate(32, (i) => (i * 11 + 5) & 0xff),
+        // ignore: sdk_version_since
+      ).asUnmodifiableView();
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'pbkdf2') {
+          return fixedDerivedKey;
+        }
+        return null;
+      });
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final dek = CryptoService.generateDek();
+      final wrapped = await CryptoService.wrapDekWithPassword(
+        password: 'EnableEncryptionTest#1',
+        dek: dek,
+        iterations: 5000,
+      );
+
+      final unwrapped = await CryptoService.unwrapDekWithPassword(
+        password: 'EnableEncryptionTest#1',
+        saltB64: wrapped.saltB64,
+        wrappedDekB64: wrapped.wrappedDekB64,
+        iterations: wrapped.iterations,
+      );
+      expect(unwrapped, equals(dek));
     });
   });
 }

@@ -85,6 +85,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
   late final ValueNotifier<double> _appBarOffsetNotifier;
   late final ValueNotifier<bool> _isScrubbing;
   late final ValueNotifier<double> _scrollProgress;
+  late final ValueNotifier<bool> _canScroll;
   late final ValueNotifier<DateTime?> _scrubDate;
   final ValueNotifier<bool> _isMenuOpen = ValueNotifier<bool>(false);
   late final AnimationController _scrubFadeController;
@@ -122,6 +123,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
     _appBarOffsetNotifier = ValueNotifier<double>(0.0);
     _isScrubbing = ValueNotifier<bool>(false);
     _scrollProgress = ValueNotifier<double>(0.0);
+    _canScroll = ValueNotifier<bool>(false);
 
     final initialEntries = widget.controller.journalEntries;
     _scrubDate = ValueNotifier<DateTime?>(
@@ -179,12 +181,18 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
 
     final double offset = _scrollController.offset;
     final double maxScroll = _scrollController.position.maxScrollExtent;
+    final bool hasScrollSpace = maxScroll > 0.5;
+    if (_canScroll.value != hasScrollSpace) {
+      _canScroll.value = hasScrollSpace;
+    }
 
-    _appBarOffsetNotifier.value = offset;
+    _appBarOffsetNotifier.value = hasScrollSpace ? offset : 0.0;
 
     if (!_isScrubbing.value) {
-      _scrollProgress.value = _computeSmoothProgress(offset, maxScroll);
-      _lastScrollOffset = offset.clamp(0.0, maxScroll > 0 ? maxScroll : 0.0);
+      _scrollProgress.value =
+          hasScrollSpace ? _computeSmoothProgress(offset, maxScroll) : 0.0;
+      _lastScrollOffset =
+          hasScrollSpace ? offset.clamp(0.0, maxScroll) : 0.0;
       _lastMaxScroll = maxScroll;
 
       _showScrollIndicator();
@@ -272,6 +280,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
     _appBarOffsetNotifier.dispose();
     _isScrubbing.dispose();
     _scrollProgress.dispose();
+    _canScroll.dispose();
     _scrubDate.dispose();
     _isMenuOpen.dispose();
     _scrubFadeController.dispose();
@@ -634,6 +643,18 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
   }
 
   void _onScrubStart(double globalY) {
+    final bool hasScrollSpace = _scrollController.hasClients &&
+        _scrollController.position.maxScrollExtent > 0.5;
+    _canScroll.value = hasScrollSpace;
+
+    if (!hasScrollSpace) {
+      // No scrollable overflow: do not scrub or move the pill, just show date.
+      _scrollProgress.value = 0.0;
+      _updateDateFromVisibleTiles();
+      _showScrollIndicator();
+      return;
+    }
+
     _startProgress = _scrollProgress.value;
     _startPointerY = globalY;
 
@@ -645,6 +666,8 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
   }
 
   void _onScrubUpdate(double globalY, double trackHeight) {
+    if (!_isScrubbing.value || !_canScroll.value) return;
+
     final double circleSize = 42.w;
     final double effectiveTrackHeight =
         (trackHeight - circleSize).clamp(1.0, 3000.0);
@@ -1233,6 +1256,19 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
               return const SizedBox.shrink();
             }
 
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || !_scrollController.hasClients) return;
+              final hasScroll =
+                  _scrollController.position.maxScrollExtent > 0.5;
+              if (_canScroll.value != hasScroll) {
+                _canScroll.value = hasScroll;
+              }
+              if (!hasScroll) {
+                _scrollProgress.value = 0.0;
+                _updateDateFromVisibleTiles();
+              }
+            });
+
             final (:trackTop, :trackHeight) = _scrollTrackMetrics(context);
 
             return Positioned.directional(
@@ -1241,143 +1277,164 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
               top: trackTop,
               width: 48.w,
               height: trackHeight,
-              child: AnimatedBuilder(
-                animation: _scrollFadeController,
-                builder: (context, _) {
-                  final fadeVal = _scrollFadeController.value;
-                  return ValueListenableBuilder<bool>(
-                    valueListenable: _isScrubbing,
-                    builder: (context, isScrubbing, _) {
-                      final double opacity = isScrubbing ? 1.0 : fadeVal;
-                      if (opacity == 0.0) return const SizedBox.shrink();
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _canScroll,
+                builder: (context, canScroll, _) {
+                  return AnimatedBuilder(
+                    animation: _scrollFadeController,
+                    builder: (context, _) {
+                      final fadeVal = _scrollFadeController.value;
+                      return ValueListenableBuilder<bool>(
+                        valueListenable: _isScrubbing,
+                        builder: (context, isScrubbing, _) {
+                          final bool effectiveScrubbing =
+                              canScroll && isScrubbing;
+                          final double opacity =
+                              effectiveScrubbing ? 1.0 : fadeVal;
+                          if (opacity == 0.0) return const SizedBox.shrink();
 
-                      return ValueListenableBuilder<double>(
-                        valueListenable: _scrollProgress,
-                        builder: (context, progress, _) {
-                          final double normalHeight = 8.h;
-                          final double circleSize = 42.w;
-                          final double effectiveTrackHeight =
-                              (trackHeight - circleSize).clamp(1.0, 3000.0);
-                          final double thumbCenterY =
-                              (circleSize / 2) + (progress * effectiveTrackHeight);
-                          final double currentThumbHeight =
-                              isScrubbing ? circleSize : normalHeight;
-                          final double thumbTop =
-                              thumbCenterY - (currentThumbHeight / 2);
-                          const double touchPaddingY = 16.0;
-                          final double badgeHeight = 20.h;
-                          final double badgeTop = thumbTop - badgeHeight - 4.h;
+                          return ValueListenableBuilder<double>(
+                            valueListenable: _scrollProgress,
+                            builder: (context, progress, _) {
+                              final double clampedProgress =
+                                  canScroll ? progress : 0.0;
+                              final double normalHeight = 8.h;
+                              final double circleSize = 42.w;
+                              final double effectiveTrackHeight =
+                                  (trackHeight - circleSize).clamp(1.0, 3000.0);
+                              final double thumbCenterY = (circleSize / 2) +
+                                  (clampedProgress * effectiveTrackHeight);
+                              final double currentThumbHeight =
+                                  effectiveScrubbing
+                                      ? circleSize
+                                      : normalHeight;
+                              final double thumbTop =
+                                  thumbCenterY - (currentThumbHeight / 2);
+                              const double touchPaddingY = 16.0;
+                              final double badgeHeight = 20.h;
+                              final double badgeTop =
+                                  thumbTop - badgeHeight - 4.h;
 
-                          return Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              if (!isScrubbing)
-                                ValueListenableBuilder<DateTime?>(
-                                  valueListenable: _scrubDate,
-                                  builder: (context, date, _) {
-                                    if (date == null) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    final String formattedDate =
-                                        AppTranslations.formatDate(date, 'dd,MMM');
+                              return Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  if (!effectiveScrubbing)
+                                    ValueListenableBuilder<DateTime?>(
+                                      valueListenable: _scrubDate,
+                                      builder: (context, date, _) {
+                                        if (date == null) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        final String formattedDate =
+                                            AppTranslations.formatDate(
+                                                date, 'dd,MMM');
 
-                                    return Positioned.directional(
-                                      textDirection: Directionality.of(context),
-                                      end: 3.w,
-                                      width: 36.w,
-                                      height: badgeHeight,
-                                      top: badgeTop,
-                                      child: IgnorePointer(
-                                        child: Opacity(
-                                          opacity: opacity,
-                                          child: Container(
-                                            width: 36.w,
-                                            height: badgeHeight,
-                                            alignment: Alignment.center,
-                                            decoration: BoxDecoration(
-                                              color: appThemeColors.primary,
-                                              borderRadius:
-                                                  BorderRadius.circular(6.r),
-                                            ),
-                                            child: Text(
-                                              formattedDate,
-                                              maxLines: 1,
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontFamily: AppConstants.font,
-                                                fontSize: 8.5.sp,
-                                                fontWeight: FontWeight.bold,
-                                                color: appThemeColors.onPrimary,
-                                                letterSpacing: -0.3,
+                                        return Positioned.directional(
+                                          textDirection:
+                                              Directionality.of(context),
+                                          end: 3.w,
+                                          width: 36.w,
+                                          height: badgeHeight,
+                                          top: badgeTop,
+                                          child: IgnorePointer(
+                                            child: Opacity(
+                                              opacity: opacity,
+                                              child: Container(
+                                                width: 36.w,
+                                                height: badgeHeight,
+                                                alignment: Alignment.center,
+                                                decoration: BoxDecoration(
+                                                  color: appThemeColors.primary,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                          6.r),
+                                                ),
+                                                child: Text(
+                                                  formattedDate,
+                                                  maxLines: 1,
+                                                  textAlign: TextAlign.center,
+                                                  style: TextStyle(
+                                                    fontFamily:
+                                                        AppConstants.font,
+                                                    fontSize: 8.5.sp,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: appThemeColors
+                                                        .onPrimary,
+                                                    letterSpacing: -0.3,
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              Positioned.directional(
-                                textDirection: Directionality.of(context),
-                                end: 0,
-                                top: thumbCenterY -
-                                    (circleSize / 2) -
-                                    touchPaddingY.h,
-                                width: 48.w,
-                                height: circleSize + (touchPaddingY.h * 2),
-                                child: Listener(
-                                  behavior: HitTestBehavior.opaque,
-                                  onPointerDown: (event) {
-                                    _onScrubStart(event.position.dy);
-                                  },
-                                  onPointerMove: (event) {
-                                    if (_isScrubbing.value) {
-                                      _onScrubUpdate(
-                                        event.position.dy,
-                                        trackHeight,
-                                      );
-                                    }
-                                  },
-                                  onPointerUp: (event) {
-                                    if (_isScrubbing.value) {
-                                      _onScrubEnd();
-                                    }
-                                  },
-                                  onPointerCancel: (event) {
-                                    if (_isScrubbing.value) {
-                                      _onScrubEnd();
-                                    }
-                                  },
-                                  child: Align(
-                                    alignment: AlignmentDirectional.centerEnd,
-                                    child: Padding(
-                                      padding: EdgeInsetsDirectional.only(end: 3.w),
-                                      child: Opacity(
-                                        opacity: opacity,
-                                        child: AnimatedContainer(
-                                          duration:
-                                              const Duration(milliseconds: 180),
-                                          curve: Curves.easeOutCubic,
-                                          width:
-                                              isScrubbing ? circleSize : 36.w,
-                                          height: currentThumbHeight,
-                                          decoration: BoxDecoration(
-                                            color: appThemeColors.primary,
-                                            shape: BoxShape.rectangle,
-                                            borderRadius:
-                                                BorderRadius.circular(
-                                              isScrubbing
-                                                  ? (circleSize / 2)
-                                                  : 100.r,
+                                        );
+                                      },
+                                    ),
+                                  Positioned.directional(
+                                    textDirection: Directionality.of(context),
+                                    end: 0,
+                                    top: thumbCenterY -
+                                        (circleSize / 2) -
+                                        touchPaddingY.h,
+                                    width: 48.w,
+                                    height: circleSize + (touchPaddingY.h * 2),
+                                    child: Listener(
+                                      behavior: HitTestBehavior.opaque,
+                                      onPointerDown: (event) {
+                                        _onScrubStart(event.position.dy);
+                                      },
+                                      onPointerMove: (event) {
+                                        if (_isScrubbing.value && canScroll) {
+                                          _onScrubUpdate(
+                                            event.position.dy,
+                                            trackHeight,
+                                          );
+                                        }
+                                      },
+                                      onPointerUp: (event) {
+                                        if (_isScrubbing.value) {
+                                          _onScrubEnd();
+                                        }
+                                      },
+                                      onPointerCancel: (event) {
+                                        if (_isScrubbing.value) {
+                                          _onScrubEnd();
+                                        }
+                                      },
+                                      child: Align(
+                                        alignment:
+                                            AlignmentDirectional.centerEnd,
+                                        child: Padding(
+                                          padding: EdgeInsetsDirectional.only(
+                                              end: 3.w),
+                                          child: Opacity(
+                                            opacity: opacity,
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                  milliseconds: 180),
+                                              curve: Curves.easeOutCubic,
+                                              width: effectiveScrubbing
+                                                  ? circleSize
+                                                  : 36.w,
+                                              height: currentThumbHeight,
+                                              decoration: BoxDecoration(
+                                                color: appThemeColors.primary,
+                                                shape: BoxShape.rectangle,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                  effectiveScrubbing
+                                                      ? (circleSize / 2)
+                                                      : 100.r,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            ],
+                                ],
+                              );
+                            },
                           );
                         },
                       );

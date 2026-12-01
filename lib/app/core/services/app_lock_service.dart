@@ -75,7 +75,7 @@ class AppLockService extends GetxService {
       debugPrint('Failed unlocking with biometric DEK: $e');
       return false;
     } finally {
-      dek.fillRange(0, dek.length, 0);
+      CryptoService.zeroBytes(dek);
     }
   }
 
@@ -103,7 +103,7 @@ class AppLockService extends GetxService {
         }
         return true;
       } finally {
-        dek.fillRange(0, dek.length, 0);
+        CryptoService.zeroBytes(dek);
       }
     } on InvalidCipherTextException {
       return false;
@@ -126,7 +126,7 @@ class AppLockService extends GetxService {
         await clearBiometricDek();
       }
     } finally {
-      dek.fillRange(0, dek.length, 0);
+      CryptoService.zeroBytes(dek);
     }
   }
 
@@ -159,7 +159,7 @@ class AppLockService extends GetxService {
         await _hiveService.setEncryptionBiometricEnabled(true);
         return true;
       } finally {
-        dek.fillRange(0, dek.length, 0);
+        CryptoService.zeroBytes(dek);
       }
     } on InvalidCipherTextException {
       return false;

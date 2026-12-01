@@ -78,7 +78,7 @@ class HiveService extends GetxService {
 
   void _clearActiveDek() {
     if (_activeDek != null) {
-      _activeDek!.fillRange(0, _activeDek!.length, 0);
+      CryptoService.zeroBytes(_activeDek);
       _activeDek = null;
     }
   }
@@ -129,7 +129,16 @@ class HiveService extends GetxService {
     final appDocDir = await getApplicationDocumentsDirectory();
     const tempBoxName = 'journals_migration_tmp';
     final snapshot = currentBox.toMap().map(
-          (key, value) => MapEntry(key, value.copyWith()),
+          (key, value) => MapEntry(
+            key,
+            value.copyWith(
+              galleryImages: List.of(value.galleryImages),
+              cameraPhotos: List.of(value.cameraPhotos),
+              galleryAudios: List.of(value.galleryAudios),
+              recordings: List.of(value.recordings),
+              tags: List.of(value.tags),
+            ),
+          ),
         );
 
     await _deleteBoxFilesIfPresent(appDocDir.path, tempBoxName);
@@ -233,7 +242,7 @@ class HiveService extends GetxService {
       await settingsBox.put(AppConstants.encryptionKdfIterationsKey, rewrapped.iterations);
       await settingsBox.put(AppConstants.encryptionWrappedDekKey, rewrapped.wrappedDekB64);
     } finally {
-      dek.fillRange(0, dek.length, 0);
+      CryptoService.zeroBytes(dek);
     }
   }
 
@@ -266,7 +275,7 @@ class HiveService extends GetxService {
       await settingsBox.put(AppConstants.appLockEnabledKey, false);
       await settingsBox.delete(AppConstants.appLockPinKey);
     } finally {
-      dek.fillRange(0, dek.length, 0);
+      CryptoService.zeroBytes(dek);
     }
   }
 
@@ -1498,7 +1507,7 @@ class HiveService extends GetxService {
       return false;
     } finally {
       onLoadingStateChanged?.call(false, '');
-      preservedDek?.fillRange(0, preservedDek.length, 0);
+      CryptoService.zeroBytes(preservedDek);
       if (decryptedZipFile != null && await decryptedZipFile.exists()) {
         await decryptedZipFile.delete();
       }

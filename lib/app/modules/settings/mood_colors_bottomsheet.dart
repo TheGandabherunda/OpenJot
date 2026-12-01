@@ -1,4 +1,5 @@
 import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -11,6 +12,109 @@ import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:open_jot/app/modules/settings/settings_controller.dart';
 import 'package:open_jot/app/utils/bloub_mood.dart';
 import 'package:open_jot/app/utils/mood_helper.dart';
+
+/// Color-reactive palette tokens derived from the exact journal mood selector
+/// color triplet (`[washAccent, washNormal, washBg]`) so the top spotlight,
+/// canvas, hero glow, mood strip, and color swatches blend seamlessly without
+/// adding strokes or deviating from the journal mood palette.
+class _MoodEditorTheme {
+  final Color baseBackground;
+  final Color spotlightTop;
+  final Color spotlightMid;
+  final Color spotlightCore;
+  final Color haloGlow;
+  final Color containerBackground;
+  final Color activePillFill;
+  final Color activePillShadow;
+  final Color barButtonFill;
+  final Color barActionColor;
+  final Color textColor;
+  final Color moodLabelColor;
+
+  const _MoodEditorTheme({
+    required this.baseBackground,
+    required this.spotlightTop,
+    required this.spotlightMid,
+    required this.spotlightCore,
+    required this.haloGlow,
+    required this.containerBackground,
+    required this.activePillFill,
+    required this.activePillShadow,
+    required this.barButtonFill,
+    required this.barActionColor,
+    required this.textColor,
+    required this.moodLabelColor,
+  });
+
+  factory _MoodEditorTheme.fromMoodColors(
+    List<Color> moodColors, {
+    required AppThemeColors colors,
+    required bool isDark,
+    required bool isPitchBlack,
+  }) {
+    final washAccent = moodColors[0];
+    final washNormal = moodColors[1];
+    final washBg = moodColors[2];
+    final outerColor = isDark
+        ? Color.lerp(washNormal, washBg, 0.4)!
+        : Color.lerp(washBg, washNormal, 0.08)!;
+    final brightTarget = Color.lerp(washAccent, const Color(0xFFFFFFFF), 0.5)!;
+    final centerColor = isDark
+        ? Color.lerp(outerColor, brightTarget, 0.65)!
+        : Color.lerp(outerColor, const Color(0xFFFFFFFF), 0.9)!;
+
+    if (isDark) {
+      // Neutral bottom sheet canvas; mood wash comes strictly from top spotlight.
+      final baseBg = isPitchBlack ? Colors.black : colors.grey7;
+      final containerBg = isPitchBlack
+          ? Color.lerp(const Color(0xFF141418), washNormal, 0.14)!
+          : Color.lerp(colors.grey6, washBg, 0.58)!;
+      final activePill = isPitchBlack
+          ? Color.lerp(const Color(0xFF232328), washNormal, 0.28)!
+          : Color.lerp(containerBg, washNormal, 0.38)!;
+
+      return _MoodEditorTheme(
+        baseBackground: baseBg,
+        spotlightTop: outerColor,
+        spotlightMid: Color.lerp(outerColor, washBg, 0.55)!,
+        spotlightCore: centerColor,
+        haloGlow: centerColor.withValues(alpha: 0.32),
+        containerBackground: containerBg,
+        activePillFill: activePill,
+        activePillShadow: washNormal,
+        barButtonFill: Colors.white.withValues(alpha: 0.14),
+        barActionColor: washAccent,
+        textColor: colors.grey10,
+        moodLabelColor: washAccent,
+      );
+    }
+
+    // Light Mode — neutral sheet canvas; spotlight blends bright centerColor
+    // and deeper washNormal/outerColor from the Write Journal palette.
+    final baseBg = isPitchBlack ? Colors.white : colors.grey6;
+    final containerBg = isPitchBlack
+        ? Color.lerp(const Color(0xFFF3F3F7), washNormal, 0.10)!
+        : Color.lerp(Colors.white, outerColor, 0.72)!;
+    final activePill = isPitchBlack
+        ? Colors.white
+        : Color.lerp(Colors.white, outerColor, 0.18)!;
+
+    return _MoodEditorTheme(
+      baseBackground: baseBg,
+      spotlightTop: Color.lerp(outerColor, washNormal, 0.45)!,
+      spotlightMid: outerColor,
+      spotlightCore: Color.lerp(centerColor, washNormal, 0.32)!,
+      haloGlow: washNormal.withValues(alpha: 0.24),
+      containerBackground: containerBg,
+      activePillFill: activePill,
+      activePillShadow: washNormal,
+      barButtonFill: washAccent.withValues(alpha: 0.08),
+      barActionColor: washAccent,
+      textColor: colors.grey10,
+      moodLabelColor: washAccent,
+    );
+  }
+}
 
 class MoodColorsBottomSheet extends StatefulWidget {
   final int initialMoodIndex;
@@ -28,42 +132,43 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
   late int _selectedMoodIndex;
   late List<MoodPalette> _initialPalettes;
   late List<MoodPalette> _draftPalettes;
-  final HomeController _homeController = Get.find<HomeController>();
+  HomeController? get _homeController =>
+      Get.isRegistered<HomeController>() ? Get.find<HomeController>() : null;
 
   // Cached pre-rasterized images for 100% lag-free rendering in the strip
   final Map<int, ui.Image> _draftImagesSmall = {};
 
   bool _isSaving = false;
 
-  // Complete Apple System & HIG Color Spectrum (21 colors in 3 harmonious rows of 7)
+  // Curated Color Spectrum (21 colors in 3 harmonious rows of 7)
   static const List<Color> _row1 = [
-    Color(0xFFFF3B30), // Apple Red
-    Color(0xFFFF9500), // Apple Orange
-    Color(0xFFF59E0B), // Apple Amber
-    Color(0xFFFFCC00), // Apple Yellow
-    Color(0xFF84CC16), // Apple Lime
-    Color(0xFF34C759), // Apple Green
-    Color(0xFF10B981), // Apple Emerald
+    Color(0xFFFF3B30), // Red
+    Color(0xFFFF9500), // Orange
+    Color(0xFFF59E0B), // Amber
+    Color(0xFFFFCC00), // Yellow
+    Color(0xFF84CC16), // Lime
+    Color(0xFF34C759), // Green
+    Color(0xFF10B981), // Emerald
   ];
 
   static const List<Color> _row2 = [
-    Color(0xFF00C7BE), // Apple Mint
-    Color(0xFF30B0C7), // Apple Teal
-    Color(0xFF32ADE6), // Apple Cyan
-    Color(0xFF0EA5E9), // Apple Sky
-    Color(0xFF007AFF), // Apple Blue
-    Color(0xFF5856D6), // Apple Indigo
-    Color(0xFFAF52DE), // Apple Purple
+    Color(0xFF00C7BE), // Mint
+    Color(0xFF30B0C7), // Teal
+    Color(0xFF32ADE6), // Cyan
+    Color(0xFF0EA5E9), // Sky
+    Color(0xFF007AFF), // Blue
+    Color(0xFF5856D6), // Indigo
+    Color(0xFFAF52DE), // Purple
   ];
 
   static const List<Color> _row3 = [
-    Color(0xFF7C3AED), // Apple Violet
-    Color(0xFFD946EF), // Apple Fuchsia
-    Color(0xFFFF2D55), // Apple Pink
-    Color(0xFFE11D48), // Apple Rose
-    Color(0xFFFF6B6B), // Apple Coral
-    Color(0xFFA2845E), // Apple Brown
-    Color(0xFF8E8E93), // Apple Gray
+    Color(0xFF7C3AED), // Violet
+    Color(0xFFD946EF), // Fuchsia
+    Color(0xFFFF2D55), // Pink
+    Color(0xFFE11D48), // Rose
+    Color(0xFFFF6B6B), // Coral
+    Color(0xFFA2845E), // Brown
+    Color(0xFF8E8E93), // Gray
   ];
 
   @override
@@ -74,8 +179,11 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
     _initialPalettes = List<MoodPalette>.from(MoodHelper.palettes);
     _draftPalettes = List<MoodPalette>.from(MoodHelper.palettes);
 
-    // Seed immediately from HomeController's pre-rasterized caches (0ms overhead on open!)
-    _draftImagesSmall.addAll(_homeController.moodImages);
+    // Seed from HomeController's pre-rasterized caches when available.
+    final home = _homeController;
+    if (home != null) {
+      _draftImagesSmall.addAll(home.moodImages);
+    }
   }
 
   bool get _hasUnsavedChanges {
@@ -155,7 +263,7 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
     }
   }
 
-  void _confirmReset(BuildContext context, AppThemeColors colors) {
+  void _confirmReset(BuildContext context) {
     showAppAlertDialog<void>(
       context: context,
       title: AppConstants.resetMoodColors.tr,
@@ -205,9 +313,9 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
   }
 
   bool _isColorSelected(Color swatchColor, Color currentAccent, int moodIndex) {
-    if (swatchColor.value == currentAccent.value) return true;
+    if (swatchColor.toARGB32() == currentAccent.toARGB32()) return true;
     final defaultAccent = MoodHelper.defaultPalettes[moodIndex].accentColor;
-    if (currentAccent.value == defaultAccent.value) {
+    if (currentAccent.toARGB32() == defaultAccent.toARGB32()) {
       const defaultSwatchMap = {
         0: Color(0xFFAF52DE), // Purple
         1: Color(0xFFE11D48), // Rose
@@ -217,12 +325,16 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
         5: Color(0xFF34C759), // Green
         6: Color(0xFFFFCC00), // Yellow
       };
-      return defaultSwatchMap[moodIndex]?.value == swatchColor.value;
+      return defaultSwatchMap[moodIndex]?.toARGB32() == swatchColor.toARGB32();
     }
     return false;
   }
 
-  Widget _buildColorSwatch(Color color, Color currentAccent) {
+  Widget _buildColorSwatch(
+    Color color,
+    Color currentAccent,
+    _MoodEditorTheme theme,
+  ) {
     final isSelected =
         _isColorSelected(color, currentAccent, _selectedMoodIndex);
     final isLight = color.computeLuminance() > 0.55;
@@ -237,23 +349,18 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
         _reRasterizeDraftMood(_selectedMoodIndex, newPalette);
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
         width: 34.w,
         height: 34.w,
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: isSelected
-              ? Border.all(
-                  color: isLight ? Colors.black87 : Colors.white,
-                  width: 2.5,
-                )
-              : null,
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: color.withOpacity(0.4),
-                    blurRadius: 6,
+                    color: color.withValues(alpha: 0.45),
+                    blurRadius: 8,
                     offset: const Offset(0, 2),
                   ),
                 ]
@@ -264,7 +371,7 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
                 child: Icon(
                   Icons.check_rounded,
                   color: isLight ? Colors.black87 : Colors.white,
-                  size: 20.sp,
+                  size: 19.sp,
                 ),
               )
             : null,
@@ -272,28 +379,271 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
     );
   }
 
+  Widget _buildHeroStage(
+    String moodLabel,
+    _MoodEditorTheme theme, {
+    required double emoteSize,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            IgnorePointer(
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 360),
+                curve: Curves.easeOutCubic,
+                width: emoteSize * 1.65,
+                height: emoteSize * 1.15,
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    radius: 0.55,
+                    colors: [
+                      theme.haloGlow,
+                      theme.haloGlow.withValues(alpha: theme.haloGlow.a * 0.35),
+                      theme.haloGlow.withValues(alpha: 0.0),
+                    ],
+                    stops: const [0.0, 0.45, 1.0],
+                  ),
+                ),
+              ),
+            ),
+            AnimatedBloubMood(
+              moodProgress: _selectedMoodIndex.toDouble(),
+              size: emoteSize,
+            ),
+          ],
+        ),
+        SizedBox(height: 12.h),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+            child: Text(
+              moodLabel,
+              key: ValueKey<int>(_selectedMoodIndex),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: theme.moodLabelColor,
+                fontSize: 22.sp,
+                fontWeight: FontWeight.w700,
+                fontFamily: AppConstants.font,
+                decoration: TextDecoration.none,
+                letterSpacing: -0.4,
+              ),
+            ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildMoodStrip(
+    _MoodEditorTheme theme,
+    bool isDark,
+  ) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: theme.containerBackground,
+        borderRadius: BorderRadius.circular(18.r),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: List.generate(7, (index) {
+          final isSelected = index == _selectedMoodIndex;
+          final smallImage = _draftImagesSmall[index];
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() {
+                _selectedMoodIndex = index;
+              });
+            },
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 6.h),
+              decoration: BoxDecoration(
+                color: isSelected ? theme.activePillFill : Colors.transparent,
+                borderRadius: BorderRadius.circular(12.r),
+                boxShadow: isSelected
+                    ? [
+                        BoxShadow(
+                          color: theme.activePillShadow.withValues(
+                            alpha: isDark ? 0.30 : 0.14,
+                          ),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: SizedBox(
+                width: 28.w,
+                height: 28.w,
+                child: smallImage != null
+                    ? RawImage(
+                        image: smallImage,
+                        width: 28.w,
+                        height: 28.w,
+                        filterQuality: FilterQuality.medium,
+                      )
+                    : MoodHelper.buildMoodSvgForPalette(
+                        index,
+                        _draftPalettes[index],
+                        width: 28.w,
+                        height: 28.w,
+                      ),
+              ),
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
+  Widget _buildColorsContainer(
+    Color currentAccent,
+    _MoodEditorTheme theme,
+  ) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      width: double.infinity,
+      padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 16.h),
+      decoration: BoxDecoration(
+        color: theme.containerBackground,
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: _row1
+                .map((c) => _buildColorSwatch(c, currentAccent, theme))
+                .toList(),
+          ),
+          SizedBox(height: 14.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: _row2
+                .map((c) => _buildColorSwatch(c, currentAccent, theme))
+                .toList(),
+          ),
+          SizedBox(height: 14.h),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: _row3
+                .map((c) => _buildColorSwatch(c, currentAccent, theme))
+                .toList(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSpotlightBackdrop(
+    _MoodEditorTheme theme,
+    bool isDark,
+    double maxHeight,
+  ) {
+    final topHalfHeight = maxHeight * 0.52;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 360),
+            curve: Curves.easeOutCubic,
+            color: theme.baseBackground,
+          ),
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: topHalfHeight,
+          child: IgnorePointer(
+            child: Stack(
+              children: [
+                // Deeper ambient wash layer across the top edge fading to neutral by midpoint
+                Positioned.fill(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 360),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          theme.spotlightTop.withValues(alpha: isDark ? 0.88 : 0.62),
+                          theme.spotlightMid.withValues(alpha: isDark ? 0.52 : 0.36),
+                          theme.spotlightMid.withValues(alpha: 0.0),
+                        ],
+                        stops: const [0.0, 0.52, 0.96],
+                      ),
+                    ),
+                  ),
+                ),
+                // Focused luminous spotlight beam mixing light & deep Write Journal tones
+                Positioned.fill(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 360),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0.0, -0.82),
+                        radius: 1.05,
+                        colors: [
+                          theme.spotlightCore.withValues(alpha: isDark ? 0.62 : 0.72),
+                          theme.spotlightTop.withValues(alpha: isDark ? 0.38 : 0.34),
+                          theme.spotlightMid.withValues(alpha: 0.0),
+                        ],
+                        stops: const [0.0, 0.48, 0.96],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final SettingsScreenController settingsController =
-        Get.find<SettingsScreenController>();
+    final isPitchBlack = Get.isRegistered<SettingsScreenController>() &&
+        Get.find<SettingsScreenController>().pitchBlack.value;
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isPitchBlack = settingsController.pitchBlack.value;
 
-    final backgroundColor = isPitchBlack
-        ? (isDark ? Colors.black : Colors.white)
-        : colors.grey6;
-
-    final tileBackgroundColor = isPitchBlack
-        ? (isDark
-            ? Colors.white.withOpacity(0.05)
-            : Colors.black.withOpacity(0.03))
-        : colors.grey5;
-
-    final textColor = colors.grey10;
     final currentDraftPalette = _draftPalettes[_selectedMoodIndex];
     final currentAccent = currentDraftPalette.accentColor;
+    final resolvedMoodColors = MoodHelper.resolvePaletteThemeColors(
+      _selectedMoodIndex,
+      currentDraftPalette,
+      colors,
+      isDark,
+    );
     final moodInfo = AppConstants.moods[_selectedMoodIndex];
+    final moodLabel = (moodInfo['label'] ?? '').tr;
+    final editorTheme = _MoodEditorTheme.fromMoodColors(
+      resolvedMoodColors,
+      colors: colors,
+      isDark: isDark,
+      isPitchBlack: isPitchBlack,
+    );
+
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return WillPopScope(
       onWillPop: () async {
@@ -301,24 +651,36 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
         return _showUnsavedChangesDialog();
       },
       child: Scaffold(
-        backgroundColor: backgroundColor,
+        extendBodyBehindAppBar: true,
+        backgroundColor: editorTheme.baseBackground,
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
           surfaceTintColor: Colors.transparent,
           centerTitle: true,
-          leading: IconButton(
-            icon: Icon(
-              Icons.close_rounded,
-              color: textColor,
+          leading: Padding(
+            padding: EdgeInsets.all(8.w),
+            child: Container(
+              decoration: BoxDecoration(
+                color: editorTheme.barButtonFill,
+                shape: BoxShape.circle,
+              ),
+              child: IconButton(
+                padding: EdgeInsets.zero,
+                icon: Icon(
+                  Icons.close_rounded,
+                  color: editorTheme.textColor,
+                  size: 20.sp,
+                ),
+                onPressed: _handleClose,
+              ),
             ),
-            onPressed: _handleClose,
           ),
           title: Text(
             AppConstants.moodColors.tr,
             style: TextStyle(
-              color: textColor,
+              color: editorTheme.textColor,
               fontSize: 17.sp,
               fontWeight: FontWeight.w600,
               fontFamily: AppConstants.font,
@@ -329,17 +691,17 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
             IconButton(
               icon: Icon(
                 Icons.refresh_rounded,
-                color: colors.grey2,
+                color: editorTheme.textColor.withValues(alpha: 0.72),
               ),
               tooltip: AppConstants.reset.tr,
-              onPressed: () => _confirmReset(context, colors),
+              onPressed: () => _confirmReset(context),
             ),
             TextButton(
               onPressed: _saveAndClose,
               child: Text(
                 AppConstants.save.tr,
                 style: TextStyle(
-                  color: colors.primary,
+                  color: editorTheme.barActionColor,
                   fontFamily: AppConstants.font,
                   fontWeight: FontWeight.bold,
                   fontSize: 16.sp,
@@ -349,210 +711,83 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
           ],
         ),
         body: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: (constraints.maxHeight - 40.h).clamp(0.0, double.infinity),
-              ),
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                      // --- 1. Minimal Centered Preview (Mood Wash + Bloub + Mood Label) ---
-                      Builder(
-                        builder: (context) {
-                          final baseColor = currentDraftPalette.accentColor;
-                          final hsl = HSLColor.fromColor(baseColor);
-                          final darkShade = hsl
-                              .withLightness(0.20)
-                              .withSaturation((hsl.saturation * 0.95).clamp(0.4, 0.95))
-                              .toColor();
-                          final lightShade = hsl
-                              .withLightness(0.97)
-                              .withSaturation((hsl.saturation * 0.6).clamp(0.2, 0.7))
-                              .toColor();
-                          final washColors = currentDraftPalette.accent
-                                      .toUpperCase() ==
-                                  MoodHelper.defaultPalettes[_selectedMoodIndex]
-                                      .accent
-                                      .toUpperCase()
-                              ? MoodHelper.getMoodThemeColors(
-                                  _selectedMoodIndex,
-                                  colors,
-                                  isDark,
-                                )
-                              : (isDark
-                                  ? [lightShade, baseColor, darkShade]
-                                  : [darkShade, baseColor, lightShade]);
-                          return Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 88.w,
-                                  height: 88.w,
-                                  padding: EdgeInsets.all(10.w),
-                                  decoration: MoodHelper.buildMoodWashDecoration(
-                                    washColors[0],
-                                    washColors[1],
-                                    washColors[2],
-                                    isDark: isDark,
-                                    borderRadius: BorderRadius.circular(24.r),
-                                  ),
-                                  child: AnimatedBloubMood(
-                                    moodProgress: _selectedMoodIndex.toDouble(),
-                                    size: 68.w,
-                                  ),
-                                ),
-                                SizedBox(height: 8.h),
-                                Text(
-                                  (moodInfo['label'] ?? '').tr,
-                                  style: TextStyle(
-                                    color: textColor,
-                                    fontSize: 16.sp,
-                                    fontWeight: FontWeight.bold,
-                                    fontFamily: AppConstants.font,
-                                    letterSpacing: -0.3,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                      SizedBox(height: 20.h),
+          builder: (context, constraints) {
+            final topInset = MediaQuery.viewPaddingOf(context).top + kToolbarHeight;
+            final usableHeight = (constraints.maxHeight - topInset).clamp(0.0, double.infinity);
+            final useScrollFallback = usableHeight < 460.h;
+            final heroEmoteSize = useScrollFallback ? 156.w : 212.w;
 
-                      // --- 2. 7-Mood Segment Selector with Prominent Selected Indicator ---
-                      Container(
-                        width: double.infinity,
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 8.w, vertical: 8.h),
-                        decoration: BoxDecoration(
-                          color: tileBackgroundColor,
-                          borderRadius: BorderRadius.circular(14.r),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: List.generate(7, (index) {
-                            final isSelected = index == _selectedMoodIndex;
-                            final smallImage = _draftImagesSmall[index];
-
-                            return GestureDetector(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                setState(() {
-                                  _selectedMoodIndex = index;
-                                });
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                curve: Curves.easeOut,
-                                padding: EdgeInsets.symmetric(
-                                    horizontal: 6.w, vertical: 6.h),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? (isDark
-                                          ? Colors.white.withOpacity(0.16)
-                                          : Colors.white)
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(10.r),
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? colors.primary
-                                        : Colors.transparent,
-                                    width: 2,
-                                  ),
-                                  boxShadow: isSelected
-                                      ? [
-                                          BoxShadow(
-                                            color: Colors.black.withOpacity(
-                                                isDark ? 0.3 : 0.08),
-                                            blurRadius: 4,
-                                            offset: const Offset(0, 1),
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: Container(
-                                  width: 28.w,
-                                  height: 28.w,
-                                  padding: isDark ? EdgeInsets.all(2.w) : EdgeInsets.zero,
-                                  decoration: isDark
-                                      ? BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          color: _draftPalettes[index]
-                                              .midColor
-                                              .withOpacity(0.55),
-                                        )
-                                      : null,
-                                  child: smallImage != null
-                                      ? RawImage(
-                                          image: smallImage,
-                                          width: 28.w,
-                                          height: 28.w,
-                                          filterQuality: FilterQuality.medium,
-                                        )
-                                      : MoodHelper.buildMoodSvgForPalette(
-                                          index,
-                                          _draftPalettes[index],
-                                          width: 28.w,
-                                          height: 28.w,
-                                        ),
+            return Stack(
+              children: [
+                Positioned.fill(
+                  child: _buildSpotlightBackdrop(
+                    editorTheme,
+                    isDark,
+                    constraints.maxHeight,
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(top: topInset),
+                  child: useScrollFallback
+                      ? SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(
+                            16.w,
+                            16.h,
+                            16.w,
+                            bottomSafe + 20.h,
+                          ),
+                          child: Column(
+                            children: [
+                              _buildHeroStage(
+                                moodLabel,
+                                editorTheme,
+                                emoteSize: heroEmoteSize,
+                              ),
+                              SizedBox(height: 24.h),
+                              _buildMoodStrip(editorTheme, isDark),
+                              SizedBox(height: 14.h),
+                              _buildColorsContainer(currentAccent, editorTheme),
+                            ],
+                          ),
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: Center(
+                                child: _buildHeroStage(
+                                  moodLabel,
+                                  editorTheme,
+                                  emoteSize: heroEmoteSize,
                                 ),
                               ),
-                            );
-                          }),
-                        ),
-                      ),
-                      SizedBox(height: 16.h),
-
-                      // --- 3. Apple Colors Container (Exact same width & column alignment) ---
-                      Container(
-                        width: double.infinity,
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 10.w, vertical: 14.h),
-                        decoration: BoxDecoration(
-                          color: tileBackgroundColor,
-                          borderRadius: BorderRadius.circular(14.r),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: _row1
-                                  .map((c) =>
-                                      _buildColorSwatch(c, currentAccent))
-                                  .toList(),
                             ),
-                            SizedBox(height: 12.h),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: _row2
-                                  .map((c) =>
-                                      _buildColorSwatch(c, currentAccent))
-                                  .toList(),
-                            ),
-                            SizedBox(height: 12.h),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: _row3
-                                  .map((c) =>
-                                      _buildColorSwatch(c, currentAccent))
-                                  .toList(),
+                            Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                16.w,
+                                8.h,
+                                16.w,
+                                bottomSafe + 24.h,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildMoodStrip(editorTheme, isDark),
+                                  SizedBox(height: 14.h),
+                                  _buildColorsContainer(
+                                    currentAccent,
+                                    editorTheme,
+                                  ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
-            ),
-          ),
+              ],
+            );
+          },
         ),
-      );
+      ),
+    );
   }
 }

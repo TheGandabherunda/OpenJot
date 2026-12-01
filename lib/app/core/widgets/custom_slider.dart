@@ -650,57 +650,104 @@ class _CapsuleSliderPainter extends CustomPainter {
 
     final double knobRadius = h * 0.275;
 
-    // 3. Discrete step dots + optional default hollow ring
+    // 3. Discrete step dots that smoothly convert into the big translucent circle
+    //    when reached, and shrink back into dots (big circle invisible) between stops.
     final int divs = divisions ?? 0;
     if (divs > 0 && usableSpan > 0) {
+      final double stepGap = usableSpan / divs;
+      final double activeReach =
+          math.min(knobRadius * 1.15, stepGap * 0.44).clamp(4.0, knobRadius * 1.2);
+
       for (int i = 0; i <= divs; i++) {
         final double stopFrac = i / divs;
         final double stopX = isRtl
             ? outerRect.right - r - stopFrac * usableSpan
             : outerRect.left + r + stopFrac * usableSpan;
 
-        // Smoothly fade markers directly covered by the translucent thumb circle.
         final double dist = (stopX - thumbX).abs();
-        final double hideThreshold = knobRadius * 0.95;
-        final double fadeStart = knobRadius * 0.45;
-        final double visibility =
-            ((dist - fadeStart) / (hideThreshold - fadeStart)).clamp(0.0, 1.0);
-        if (visibility <= 0.02) continue;
+        final double rawClose = (1.0 - (dist / activeReach)).clamp(0.0, 1.0);
+        final double morphT = rawClose * rawClose * (3.0 - 2.0 * rawClose);
 
         final bool insideActive = isRtl
             ? stopX > activeRect.left + 4.0
             : stopX < activeRect.right - 4.0;
-        final Color baseColor = insideActive
+        final Color dotColor = insideActive
             ? autoOnActive.withValues(alpha: 0.52)
             : inactiveDotColor;
-        final Color dotColor =
-            baseColor.withValues(alpha: baseColor.a * visibility);
 
         final Offset center = Offset(stopX, outerRect.center.dy);
-        if (defaultStopIndex == i) {
-          final Paint ringPaint = Paint()
-            ..color = dotColor
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.7;
-          canvas.drawCircle(center, 3.8, ringPaint);
+        final bool isDefault = defaultStopIndex == i;
+
+        if (morphT <= 0.001) {
+          if (isDefault) {
+            final Paint ringPaint = Paint()
+              ..color = dotColor
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.7;
+            canvas.drawCircle(center, 3.8, ringPaint);
+          } else {
+            canvas.drawCircle(center, 2.2, Paint()..color = dotColor);
+          }
         } else {
-          canvas.drawCircle(center, 2.2, Paint()..color = dotColor);
+          final double baseRadius = isDefault ? 3.8 : 2.2;
+          final double currentRadius =
+              lerpDouble(baseRadius, knobRadius, morphT)!;
+          final Color bigFillColor = autoOnActive.withValues(
+            alpha: (0.11 + (0.06 * focusFactor)) * morphT,
+          );
+          final Color bigStrokeBase = autoOnActive.withValues(
+            alpha: 0.15 + (0.10 * focusFactor),
+          );
+
+          if (isDefault) {
+            canvas.drawCircle(
+              center,
+              currentRadius,
+              Paint()..color = bigFillColor,
+            );
+            canvas.drawCircle(
+              center,
+              currentRadius,
+              Paint()
+                ..color = Color.lerp(dotColor, bigStrokeBase, morphT)!
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = lerpDouble(1.7, 1.0, morphT)!,
+            );
+          } else {
+            final Color fillColor = Color.lerp(dotColor, bigFillColor, morphT)!;
+            canvas.drawCircle(
+              center,
+              currentRadius,
+              Paint()..color = fillColor,
+            );
+            canvas.drawCircle(
+              center,
+              currentRadius,
+              Paint()
+                ..color = bigStrokeBase.withValues(
+                  alpha: bigStrokeBase.a * morphT,
+                )
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.0,
+            );
+          }
         }
       }
+    } else {
+      // Continuous slider without stops: keep classic translucent thumb circle.
+      final Offset thumbCenter = Offset(thumbX, outerRect.center.dy);
+      final Paint knobFill = Paint()
+        ..color = autoOnActive.withValues(alpha: 0.11 + (0.06 * focusFactor));
+      final Paint knobStroke = Paint()
+        ..color = autoOnActive.withValues(alpha: 0.15 + (0.10 * focusFactor))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0;
+
+      canvas.drawCircle(thumbCenter, knobRadius, knobFill);
+      canvas.drawCircle(thumbCenter, knobRadius, knobStroke);
     }
 
-    // 4. Translucent circular thumb halo + crisp vertical indicator bar '|'
-    final Offset thumbCenter = Offset(thumbX, outerRect.center.dy);
-    final Paint knobFill = Paint()
-      ..color = autoOnActive.withValues(alpha: 0.11 + (0.06 * focusFactor));
-    final Paint knobStroke = Paint()
-      ..color = autoOnActive.withValues(alpha: 0.15 + (0.10 * focusFactor))
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    canvas.drawCircle(thumbCenter, knobRadius, knobFill);
-    canvas.drawCircle(thumbCenter, knobRadius, knobStroke);
-
+    // 4. Crisp vertical indicator bar '|'
     const double barWidth = 3.0;
     final double barHeight = knobRadius * 1.75;
     final double barCenterX =

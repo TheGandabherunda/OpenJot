@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:open_jot/app/core/constants.dart';
@@ -7,6 +10,7 @@ import 'package:open_jot/app/core/services/app_lock_service.dart';
 import 'package:open_jot/app/core/services/hive_service.dart';
 import 'package:open_jot/app/core/theme.dart';
 import 'package:open_jot/app/core/widgets/custom_button.dart';
+import 'package:pointycastle/api.dart' show InvalidCipherTextException;
 import 'package:smooth_corner/smooth_corner.dart';
 
 enum MasterPasswordSheetMode {
@@ -200,7 +204,7 @@ class _MasterPasswordBottomSheetState extends State<MasterPasswordBottomSheet> {
           } else {
             setState(() {
               _isBusy = false;
-              _errorText = AppConstants.incorrectMasterPassword;
+              _errorText = AppConstants.incorrectMasterPassword.tr;
             });
           }
           break;
@@ -214,7 +218,7 @@ class _MasterPasswordBottomSheetState extends State<MasterPasswordBottomSheet> {
           } else {
             setState(() {
               _isBusy = false;
-              _errorText = AppConstants.incorrectMasterPassword;
+              _errorText = AppConstants.incorrectMasterPassword.tr;
             });
           }
           break;
@@ -230,7 +234,7 @@ class _MasterPasswordBottomSheetState extends State<MasterPasswordBottomSheet> {
           } else {
             setState(() {
               _isBusy = false;
-              _errorText = AppConstants.incorrectMasterPassword;
+              _errorText = AppConstants.incorrectMasterPassword.tr;
             });
           }
           break;
@@ -239,12 +243,49 @@ class _MasterPasswordBottomSheetState extends State<MasterPasswordBottomSheet> {
         case MasterPasswordSheetMode.enterBackupPassword:
           break;
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('MasterPasswordBottomSheet error (${widget.mode}): $e\n$stackTrace');
       if (!mounted) return;
       setState(() {
         _isBusy = false;
-        _errorText = e.toString();
+        _errorText = _describeSubmissionError(e);
       });
+    }
+  }
+
+  String _describeSubmissionError(Object error) {
+    if (error is InvalidCipherTextException) {
+      return AppConstants.incorrectMasterPassword.tr;
+    }
+    if (error is FileSystemException) {
+      return 'Could not save the encrypted journal to device storage. '
+          'Check available space and try again—your existing entries were not modified.';
+    }
+    if (error is PlatformException) {
+      return 'Could not access device secure storage or biometrics. '
+          'Make sure a screen lock is configured and try again.';
+    }
+    if (error is StateError) {
+      return 'Your journal database is locked or busy right now. '
+          'Unlock your journal first, then try again.';
+    }
+
+    switch (widget.mode) {
+      case MasterPasswordSheetMode.enableEncryption:
+        return 'Could not finish encrypting your journal right now. '
+            'Your existing entries remain safely unencrypted—please try again.';
+      case MasterPasswordSheetMode.disableEncryption:
+        return 'Could not decrypt your journal right now. '
+            'Your entries remain safely encrypted—check free space and try again.';
+      case MasterPasswordSheetMode.changePassword:
+        return 'Could not update your master password right now. '
+            'Your current master password still works—please try again.';
+      case MasterPasswordSheetMode.verifyForBiometrics:
+        return 'Could not enable biometric unlock right now. '
+            'You can continue unlocking with your master password.';
+      case MasterPasswordSheetMode.createBackupPassword:
+      case MasterPasswordSheetMode.enterBackupPassword:
+        return 'Could not verify this backup password right now. Please try again.';
     }
   }
 
@@ -428,28 +469,65 @@ class _MasterPasswordBottomSheetState extends State<MasterPasswordBottomSheet> {
                               ),
                             ),
                           ),
-                          Switch(
-                            value: _enableBiometrics,
-                            activeColor: appColors.primary,
-                            onChanged: _isBusy
-                                ? null
-                                : (v) =>
-                                    setState(() => _enableBiometrics = v),
+                          Transform.scale(
+                            scale: 0.86,
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: CupertinoSwitch(
+                              value: _enableBiometrics,
+                              activeTrackColor: isDark
+                                  ? appColors.grey10
+                                  : const Color(0xFF1C1C1E),
+                              thumbColor: _enableBiometrics && isDark
+                                  ? appColors.grey6
+                                  : Colors.white,
+                              onChanged: _isBusy
+                                  ? null
+                                  : (v) =>
+                                      setState(() => _enableBiometrics = v),
+                            ),
                           ),
                         ],
                       ),
                     ),
                   ],
                   if (_errorText != null) ...[
-                    SizedBox(height: 10.h),
-                    Text(
-                      _errorText!,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: AppConstants.font,
-                        color: appColors.error,
-                        fontSize: 13.5.sp,
-                        fontWeight: FontWeight.w500,
+                    SizedBox(height: 12.h),
+                    Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14.w,
+                        vertical: 10.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: appColors.error.withValues(
+                          alpha: isDark ? 0.16 : 0.08,
+                        ),
+                        borderRadius: BorderRadius.circular(14.r),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: EdgeInsets.only(top: 1.h),
+                            child: Icon(
+                              Icons.error_outline_rounded,
+                              color: appColors.error,
+                              size: 18.sp,
+                            ),
+                          ),
+                          SizedBox(width: 8.w),
+                          Expanded(
+                            child: Text(
+                              _errorText!,
+                              style: TextStyle(
+                                fontFamily: AppConstants.font,
+                                color: appColors.error,
+                                fontSize: 13.sp,
+                                height: 1.35,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],

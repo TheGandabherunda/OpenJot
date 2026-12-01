@@ -1,12 +1,8 @@
-import 'dart:async';
-import 'dart:ui' as ui;
-
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:open_jot/app/modules/write_journal/write_journal_bottom_sheet.dart';
@@ -15,10 +11,10 @@ import 'package:photo_manager/photo_manager.dart';
 import '../../core/constants.dart';
 import '../../core/models/journal_entry.dart';
 import '../../core/theme.dart';
-import '../../core/translations/app_translations.dart';
 import '../../core/widgets/custom_button.dart';
 import '../../core/widgets/journal_card_grid.dart';
 import '../../core/widgets/journal_quill_styles.dart';
+import '../../core/widgets/segmented_datetime_pill.dart';
 import '../media_preview/media_preview_bottom_sheet.dart';
 import '../../core/services/hive_service.dart';
 
@@ -182,7 +178,7 @@ class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
         scrolledUnderElevation: 0,
         automaticallyImplyLeading: false,
         title: _buildHeader(appThemeColors),
-        titleSpacing: 16.w,
+        titleSpacing: 14.w,
       ),
       body: SingleChildScrollView(
         child: Column(
@@ -206,37 +202,47 @@ class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
   }
 
   Widget _buildHeader(AppThemeColors appThemeColors) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Icon(
-          _currentEntry.isBookmarked
-              ? Icons.bookmark_rounded
-              : Icons.bookmark_outline_rounded,
-          color: _currentEntry.isBookmarked
-              ? appThemeColors.primary
-              : appThemeColors.grey2,
-          size: 28.w,
-        ),
-        Text(
-          AppTranslations.formatDate(_currentEntry.createdAt, 'EEEE, MMM d'),
-          style: TextStyle(
-            fontSize: 16.sp,
-            fontWeight: FontWeight.w500,
-            fontFamily: AppConstants.font,
-            decoration: TextDecoration.none,
-            color: appThemeColors.grey10.withAlpha((255 * 0.6).round()),
+    return SizedBox(
+      width: double.infinity,
+      height: kToolbarHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SizedBox(
+              width: 32.w,
+              height: 32.w,
+              child: Icon(
+                _currentEntry.isBookmarked
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_outline_rounded,
+                color: _currentEntry.isBookmarked
+                    ? appThemeColors.primary
+                    : appThemeColors.grey2,
+                size: 28.w,
+              ),
+            ),
           ),
-        ),
-        CustomButton(
-          onPressed: _onEditPressed,
-          text: AppConstants.edit.tr,
-          color: Colors.transparent,
-          textColor: appThemeColors.grey10,
-          textSize: 16.sp,
-          textPadding: EdgeInsets.zero,
-        ),
-      ],
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 56.w),
+            child: SegmentedDateTimePill(
+              dateTime: _currentEntry.createdAt,
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: CustomButton(
+              onPressed: _onEditPressed,
+              text: AppConstants.edit.tr,
+              color: Colors.transparent,
+              textColor: appThemeColors.grey10,
+              textSize: 16.sp,
+              textPadding: EdgeInsets.zero,
+            ),
+          ),
+        ],
+      ),
     );
   }
 

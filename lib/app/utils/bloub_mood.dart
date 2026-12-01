@@ -1,881 +1,1153 @@
-// Minimal black-circle mood character inspired by jeremy-prt/bloub (MIT License)
-// and the Xiaozhi / JoyTaung expressive emoji set.
-
 import 'dart:math' as math;
-import 'dart:ui' as ui;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
-/// Unified curve/circle geometry for a single facial feature (eye or mouth).
-///
-/// - When `halfSpan ~ 0`, renders a crisp filled circle (or squashed oval during blinks)
-///   of diameter `thickness * radius`.
-/// - Otherwise renders a rounded-cap stroke `(-halfSpan, drop) -> peak(0, -arch) -> (+halfSpan, drop)`:
-///   - `arch > 0` arches upward (`⌒` when `chevron = 0`, `^` when `chevron = 1`).
-///   - `arch < 0` dips downward into a soft crescent / smile (`◡`).
-class BloubStrokeSpec {
-  final double halfSpan;
-  final double thickness;
-  final double arch;
-  final double drop;
-  final double tiltDeg;
-  final double open;
-  final double chevron;
+/// Sampled 3D gaze, blink, and body-deformation state inspired by jeremy-prt/bloub.
+class _BloubFrameSample {
+  final double theta; // Horizontal spherical gaze angle (radians)
+  final double phi; // Vertical spherical gaze angle (radians)
+  final double blinkOpen; // 0.08..1.0 eye openness
+  final double bodyScaleX;
+  final double bodyScaleY;
+  final double bodyShiftX;
+  final double bodyShiftY;
+  final double bodyRollDeg;
+  final double heartBeatScale; // Smooth lub-dub pulse for heart eyes
+  final double eyeMoodPhase; // Cycle angle (`0..2pi`)
 
-  const BloubStrokeSpec({
-    required this.halfSpan,
-    required this.thickness,
-    this.arch = 0.0,
-    this.drop = 0.0,
-    this.tiltDeg = 0.0,
-    this.open = 1.0,
-    this.chevron = 0.0,
+  const _BloubFrameSample({
+    required this.theta,
+    required this.phi,
+    required this.blinkOpen,
+    required this.bodyScaleX,
+    required this.bodyScaleY,
+    required this.bodyShiftX,
+    required this.bodyShiftY,
+    required this.bodyRollDeg,
+    required this.heartBeatScale,
+    required this.eyeMoodPhase,
   });
-
-  static BloubStrokeSpec lerp(BloubStrokeSpec a, BloubStrokeSpec b, double t) {
-    return BloubStrokeSpec(
-      halfSpan: ui.lerpDouble(a.halfSpan, b.halfSpan, t)!,
-      thickness: ui.lerpDouble(a.thickness, b.thickness, t)!,
-      arch: ui.lerpDouble(a.arch, b.arch, t)!,
-      drop: ui.lerpDouble(a.drop, b.drop, t)!,
-      tiltDeg: ui.lerpDouble(a.tiltDeg, b.tiltDeg, t)!,
-      open: ui.lerpDouble(a.open, b.open, t)!,
-      chevron: ui.lerpDouble(a.chevron, b.chevron, t)!,
-    );
-  }
 }
 
-/// Complete interpolated facial pose & decorative mood accents for `0..6`.
+/// Expression pose specification for OpenJot's 7 moods (`0..6`).
+///
+/// Mirrors `jeremy-prt/bloub`:
+/// - Every mood eye silhouette is pre-sampled into a uniform 64-point
+///   clockwise contour in normalized visor coordinates (`leftEye`, `rightEye`).
+/// - Changing moods smoothly interpolates vertex positions, eye centers,
+///   and secondary details (`worriedBrow`, `bridge`, `gleam`) via `easeOutQuint`,
+///   while preserving the active frozen composite snapshot on rapid interruption
+///   so transitions inside the face never jump or awkwardly squash-teleport.
 class BloubPose {
-  final double faceOffsetX;
-  final double faceOffsetY;
-  final double rollDeg;
-  final double eyeSplit;
-  final double eyeOffsetY;
-  final double cheekOffsetY;
-  final double cheekIntensity;
-  final double mouthDrop;
-  final double blinkAmount;
-  final BloubStrokeSpec leftEye;
-  final BloubStrokeSpec rightEye;
-  final BloubStrokeSpec mouth;
-  final double tearOpacity;
-  final double sighOpacity;
-  final double sleepZOpacity;
-  final double glassesOpacity;
-  final double sparkleOpacity;
-  final double tongueOpacity;
+  static const int contourSampleCount = 64;
+
+  /// Dominant mood slot (`0..6`) for secondary behavior hints.
+  final int expressionIndex;
+
+  /// Pre-sampled normalized 64-point local contours `(x/hw, y/hh)` around each
+  /// eye's center, enabling seamless one-to-one morphing across all 7 moods.
+  final List<Offset> leftEyeContour;
+  final List<Offset> rightEyeContour;
+
+  /// Eye center offset in normalized capsule coordinates (`hw`, `hh`).
+  final double eyeCenterX;
+  final double eyeCenterY;
+
+  /// Morph transition eye & auxiliary feature parameters (`0..1`).
+  final double browOpacity;
+  final double bridgeOpacity;
+  final double bridgeWidthRatio; // Multiple of `hw` half-span
+  final double bridgeOffsetY; // Relative to `hh`
+  final double bridgeStrokeH; // Relative to `hh`
+  final double gleamOpacity;
+
+  /// Morph micro-dip factor (`0.82..1.0`) for subtle blink damping without
+  /// squashing or breaking the contour morph.
+  final double morphEyeOpen;
+
+  /// Subtle gaze offsets preserved across frozen transition snapshots.
+  final double morphTheta;
+  final double morphPhi;
+
+  /// Per-mood personality weights (`0..1`) governing gaze amplitude & secondary motion.
+  final double crossDistressWeight;
+  final double angrySimmerWeight;
+  final double worriedWeight;
+  final double baymaxWeight;
+  final double happyArchWeight;
+  final double sunglassesWeight;
+  final double loveHeartWeight;
+
+  /// Natural periodic blinking weight (`0..1`) for open-eye moods.
+  final double blinkWeight;
 
   const BloubPose({
-    this.faceOffsetX = 0.0,
-    this.faceOffsetY = 0.0,
-    this.rollDeg = 0.0,
-    this.eyeSplit = 0.34,
-    this.eyeOffsetY = -0.06,
-    this.cheekOffsetY = 0.12,
-    this.cheekIntensity = 0.35,
-    this.mouthDrop = 0.12,
-    this.blinkAmount = 0.0,
-    required this.leftEye,
-    required this.rightEye,
-    required this.mouth,
-    this.tearOpacity = 0.0,
-    this.sighOpacity = 0.0,
-    this.sleepZOpacity = 0.0,
-    this.glassesOpacity = 0.0,
-    this.sparkleOpacity = 0.0,
-    this.tongueOpacity = 0.0,
+    required this.expressionIndex,
+    required this.leftEyeContour,
+    required this.rightEyeContour,
+    required this.eyeCenterX,
+    required this.eyeCenterY,
+    this.browOpacity = 0.0,
+    this.bridgeOpacity = 0.0,
+    this.bridgeWidthRatio = 0.0,
+    this.bridgeOffsetY = 0.0,
+    this.bridgeStrokeH = 0.052,
+    this.gleamOpacity = 0.0,
+    this.morphEyeOpen = 1.0,
+    this.morphTheta = 0.0,
+    this.morphPhi = 0.0,
+    this.crossDistressWeight = 0.0,
+    this.angrySimmerWeight = 0.0,
+    this.worriedWeight = 0.0,
+    this.baymaxWeight = 0.0,
+    this.happyArchWeight = 0.0,
+    this.sunglassesWeight = 0.0,
+    this.loveHeartWeight = 0.0,
+    this.blinkWeight = 0.0,
   });
 
-  static BloubPose lerp(BloubPose a, BloubPose b, double t) {
+  /// Smoothly interpolates every 64-point eye contour vertex and all secondary
+  /// attributes between [a] and [b] using linear parameter [t] (typically
+  /// already shaped with `easeOutQuint` during live switches).
+  static BloubPose interpolate(BloubPose a, BloubPose b, double t) {
+    final clamped = t.clamp(0.0, 1.0);
+    if (clamped <= 0.0001) return a;
+    if (clamped >= 0.9999) return b;
+
+    final count = math.min(a.leftEyeContour.length, b.leftEyeContour.length);
+    final leftMorphed = List<Offset>.generate(
+      count,
+      (i) => Offset.lerp(a.leftEyeContour[i], b.leftEyeContour[i], clamped)!,
+      growable: false,
+    );
+    final rightMorphed = List<Offset>.generate(
+      count,
+      (i) => Offset.lerp(a.rightEyeContour[i], b.rightEyeContour[i], clamped)!,
+      growable: false,
+    );
+
+    double mix(double x, double y) => lerpDouble(x, y, clamped)!;
+
+    // Gentle organic blink-damp mid-morph (~0.92 minimum openness) so the
+    // contour shape stays vivid and fluid without squashing flat.
+    final dampDip = 1.0 - 0.08 * math.sin(math.pi * clamped);
+
     return BloubPose(
-      faceOffsetX: ui.lerpDouble(a.faceOffsetX, b.faceOffsetX, t)!,
-      faceOffsetY: ui.lerpDouble(a.faceOffsetY, b.faceOffsetY, t)!,
-      rollDeg: ui.lerpDouble(a.rollDeg, b.rollDeg, t)!,
-      eyeSplit: ui.lerpDouble(a.eyeSplit, b.eyeSplit, t)!,
-      eyeOffsetY: ui.lerpDouble(a.eyeOffsetY, b.eyeOffsetY, t)!,
-      cheekOffsetY: ui.lerpDouble(a.cheekOffsetY, b.cheekOffsetY, t)!,
-      cheekIntensity: ui.lerpDouble(a.cheekIntensity, b.cheekIntensity, t)!,
-      mouthDrop: ui.lerpDouble(a.mouthDrop, b.mouthDrop, t)!,
-      blinkAmount: ui.lerpDouble(a.blinkAmount, b.blinkAmount, t)!,
-      leftEye: BloubStrokeSpec.lerp(a.leftEye, b.leftEye, t),
-      rightEye: BloubStrokeSpec.lerp(a.rightEye, b.rightEye, t),
-      mouth: BloubStrokeSpec.lerp(a.mouth, b.mouth, t),
-      tearOpacity: ui.lerpDouble(a.tearOpacity, b.tearOpacity, t)!,
-      sighOpacity: ui.lerpDouble(a.sighOpacity, b.sighOpacity, t)!,
-      sleepZOpacity: ui.lerpDouble(a.sleepZOpacity, b.sleepZOpacity, t)!,
-      glassesOpacity: ui.lerpDouble(a.glassesOpacity, b.glassesOpacity, t)!,
-      sparkleOpacity: ui.lerpDouble(a.sparkleOpacity, b.sparkleOpacity, t)!,
-      tongueOpacity: ui.lerpDouble(a.tongueOpacity, b.tongueOpacity, t)!,
+      expressionIndex: clamped < 0.5 ? a.expressionIndex : b.expressionIndex,
+      leftEyeContour: leftMorphed,
+      rightEyeContour: rightMorphed,
+      eyeCenterX: mix(a.eyeCenterX, b.eyeCenterX),
+      eyeCenterY: mix(a.eyeCenterY, b.eyeCenterY),
+      browOpacity: mix(a.browOpacity, b.browOpacity),
+      bridgeOpacity: mix(a.bridgeOpacity, b.bridgeOpacity),
+      bridgeWidthRatio: mix(a.bridgeWidthRatio, b.bridgeWidthRatio),
+      bridgeOffsetY: mix(a.bridgeOffsetY, b.bridgeOffsetY),
+      bridgeStrokeH: mix(a.bridgeStrokeH, b.bridgeStrokeH),
+      gleamOpacity: mix(a.gleamOpacity, b.gleamOpacity),
+      morphEyeOpen: dampDip,
+      morphTheta: mix(a.morphTheta, b.morphTheta),
+      morphPhi: mix(a.morphPhi, b.morphPhi),
+      crossDistressWeight: mix(a.crossDistressWeight, b.crossDistressWeight),
+      angrySimmerWeight: mix(a.angrySimmerWeight, b.angrySimmerWeight),
+      worriedWeight: mix(a.worriedWeight, b.worriedWeight),
+      baymaxWeight: mix(a.baymaxWeight, b.baymaxWeight),
+      happyArchWeight: mix(a.happyArchWeight, b.happyArchWeight),
+      sunglassesWeight: mix(a.sunglassesWeight, b.sunglassesWeight),
+      loveHeartWeight: mix(a.loveHeartWeight, b.loveHeartWeight),
+      blinkWeight: mix(a.blinkWeight, b.blinkWeight),
     );
   }
 }
 
-class _BloubLayout {
-  final Offset center;
-  final double radius;
-  final double rollDeg;
-  final Offset faceCenter;
-  final Offset leftEye;
-  final Offset rightEye;
-  final Offset mouth;
-  final Offset leftCheek;
-  final Offset rightCheek;
-
-  const _BloubLayout({
-    required this.center,
-    required this.radius,
-    required this.rollDeg,
-    required this.faceCenter,
-    required this.leftEye,
-    required this.rightEye,
-    required this.mouth,
-    required this.leftCheek,
-    required this.rightCheek,
-  });
-}
-
-/// Smooth curvy black-circle Bloub renderer for both SVG export and live 60fps canvas.
+/// Shared geometry and deterministic time-sampled renderer for both live
+/// 60fps Canvas widgets and `512x512` SVG export.
 class BloubGeometry {
   static const double tau = math.pi * 2.0;
   static const double svgViewBoxSize = 512.0;
-  static const double svgRadius = 232.0;
 
-  static const String bodyHex = '#070709';
-  static const String cheekHex = '#3D1F24';
-  static const String warmCheekHex = '#6E3238';
-  static const String featureHex = '#FFFFFF';
-  static const String blueAccentHex = '#5FA4FA';
-  static const String blueHighlightHex = '#9CCBFF';
-  static const String sparkleHex = '#FACC15';
-  static const String tongueHex = '#F26470';
-  static const String sighHex = '#D4D8DF';
+  // Shared relative proportions inside a `Size.square(s)` box
+  static const double capsuleWidthRatio = 0.90;
+  static const double capsuleHeightRatio = 0.56;
+  static const double capsuleBorderHeightRatio = 0.036;
+  static const double capsuleAspect = capsuleWidthRatio / capsuleHeightRatio;
 
-  static const Color bodyColor = Color(0xFF070709);
-  static const Color subtleCheekColor = Color(0xFF1D0F12);
-  static const Color cheekColor = Color(0xFF3D1F24);
-  static const Color warmCheekColor = Color(0xFF6E3238);
-  static const Color featureColor = Color(0xFFFFFFFF);
-  static const Color blueAccentColor = Color(0xFF5FA4FA);
-  static const Color blueHighlightColor = Color(0xFF9CCBFF);
-  static const Color sparkleColor = Color(0xFFFACC15);
-  static const Color tongueColor = Color(0xFFF26470);
-  static const Color sighColor = Color(0xFFD4D8DF);
+  // Signature minimalist palette
+  static const String capsuleFillHex = '#FFFFFF';
+  static const String inkHex = '#111111';
 
-  /// Seven expressive poses matching OpenJot's `moodIndex` (`0..6`),
-  /// faithfully styled after the Xiaozhi / JoyTaung expressive set.
-  static const List<BloubPose> moodPoses = [
-    // 0: Very Unpleasant -> Crying (哭泣: curved dome eyes + blue waterfalls)
-    BloubPose(
-      eyeSplit: 0.34,
-      eyeOffsetY: -0.14,
-      cheekOffsetY: 0.05,
-      cheekIntensity: 0.15,
-      mouthDrop: -0.01,
-      leftEye: BloubStrokeSpec(
-        halfSpan: 0.092,
-        thickness: 0.088,
-        arch: 0.055,
-        drop: 0.018,
-      ),
-      rightEye: BloubStrokeSpec(
-        halfSpan: 0.092,
-        thickness: 0.088,
-        arch: 0.055,
-        drop: 0.018,
-      ),
-      mouth: BloubStrokeSpec(halfSpan: 0.048, thickness: 0.062),
-      tearOpacity: 1.0,
-    ),
-    // 1: Unpleasant -> Sad (伤心: droopy closed arcs + sigh puff cloud)
-    BloubPose(
-      eyeSplit: 0.35,
-      eyeOffsetY: -0.11,
-      cheekOffsetY: 0.08,
-      cheekIntensity: 0.18,
-      mouthDrop: 0.08,
-      leftEye: BloubStrokeSpec(
-        halfSpan: 0.136,
-        thickness: 0.064,
-        arch: -0.036,
-        drop: -0.016,
-        tiltDeg: 6.0,
-      ),
-      rightEye: BloubStrokeSpec(
-        halfSpan: 0.136,
-        thickness: 0.064,
-        arch: -0.036,
-        drop: -0.016,
-        tiltDeg: -6.0,
-      ),
-      mouth: BloubStrokeSpec(halfSpan: 0.058, thickness: 0.064),
-      sighOpacity: 1.0,
-    ),
-    // 2: Slightly Unpleasant -> Sleepy (困倦: calm eye slits + round mouth + blue Z)
-    BloubPose(
-      faceOffsetX: -0.02,
-      faceOffsetY: 0.02,
-      eyeSplit: 0.34,
-      eyeOffsetY: -0.03,
-      cheekOffsetY: 0.16,
-      cheekIntensity: 0.22,
-      mouthDrop: 0.15,
-      leftEye: BloubStrokeSpec(
-        halfSpan: 0.125,
-        thickness: 0.066,
-        arch: -0.012,
-        drop: -0.004,
-      ),
-      rightEye: BloubStrokeSpec(
-        halfSpan: 0.125,
-        thickness: 0.066,
-        arch: -0.012,
-        drop: -0.004,
-      ),
-      mouth: BloubStrokeSpec(halfSpan: 0.020, thickness: 0.105),
-      sleepZOpacity: 1.0,
-    ),
-    // 3: Neutral -> Default (默认: clean symmetric round eyes + mini pill mouth)
-    BloubPose(
-      eyeSplit: 0.33,
-      eyeOffsetY: -0.06,
-      cheekOffsetY: 0.12,
-      cheekIntensity: 0.20,
-      mouthDrop: 0.12,
-      blinkAmount: 1.0,
-      leftEye: BloubStrokeSpec(halfSpan: 0.0, thickness: 0.242),
-      rightEye: BloubStrokeSpec(halfSpan: 0.0, thickness: 0.242),
-      mouth: BloubStrokeSpec(halfSpan: 0.052, thickness: 0.066),
-    ),
-    // 4: Slightly Pleasant -> Happy (开心: crisp `^ ^` chevrons + mini pill mouth)
-    BloubPose(
-      eyeSplit: 0.34,
-      eyeOffsetY: -0.05,
-      cheekOffsetY: 0.12,
-      cheekIntensity: 0.25,
-      mouthDrop: 0.10,
-      leftEye: BloubStrokeSpec(
-        halfSpan: 0.112,
-        thickness: 0.066,
-        arch: 0.082,
-        drop: 0.036,
-        chevron: 1.0,
-      ),
-      rightEye: BloubStrokeSpec(
-        halfSpan: 0.112,
-        thickness: 0.066,
-        arch: 0.082,
-        drop: 0.036,
-        chevron: 1.0,
-      ),
-      mouth: BloubStrokeSpec(halfSpan: 0.052, thickness: 0.064),
-    ),
-    // 5: Pleasant -> Cool (酷炫: round white sunglasses + yellow ✦ sparkle + smirk)
-    BloubPose(
-      faceOffsetX: -0.03,
-      faceOffsetY: -0.01,
-      eyeSplit: 0.200,
-      eyeOffsetY: -0.06,
-      cheekOffsetY: 0.12,
-      cheekIntensity: 0.18,
-      mouthDrop: 0.140,
-      leftEye: BloubStrokeSpec(halfSpan: 0.0, thickness: 0.304),
-      rightEye: BloubStrokeSpec(halfSpan: 0.0, thickness: 0.304),
-      mouth: BloubStrokeSpec(
-        halfSpan: 0.058,
-        thickness: 0.066,
-        arch: -0.004,
-      ),
-      glassesOpacity: 1.0,
-      sparkleOpacity: 1.0,
-    ),
-    // 6: Very Pleasant -> Delicious (美味: `^ ^` eyes + wide smile + pink tongue + blush)
-    BloubPose(
-      faceOffsetY: -0.02,
-      eyeSplit: 0.36,
-      eyeOffsetY: -0.12,
-      cheekOffsetY: 0.16,
-      cheekIntensity: 1.0,
-      mouthDrop: 0.09,
-      leftEye: BloubStrokeSpec(
-        halfSpan: 0.115,
-        thickness: 0.066,
-        arch: 0.086,
-        drop: 0.036,
-        chevron: 1.0,
-      ),
-      rightEye: BloubStrokeSpec(
-        halfSpan: 0.115,
-        thickness: 0.066,
-        arch: 0.086,
-        drop: 0.036,
-        chevron: 1.0,
-      ),
-      mouth: BloubStrokeSpec(
-        halfSpan: 0.335,
-        thickness: 0.062,
-        arch: -0.118,
-        drop: -0.062,
-      ),
-      tongueOpacity: 1.0,
-    ),
-  ];
+  // Legacy hex aliases kept in sync for theme/test consumers
+  static const String bodyHex = capsuleFillHex;
+  static const String angryBodyHex = capsuleFillHex;
+  static const String angryMarkHex = inkHex;
+  static const String coralHex = inkHex;
+  static const String featureHex = capsuleFillHex;
+  static const String glintHex = inkHex;
 
-  /// Continuously blends between poses across `progress` (`0.0..6.0`).
+  static const Color capsuleFillColor = Color(0xFFFFFFFF);
+  static const Color inkColor = Color(0xFF111111);
+
+  static final List<BloubPose> moodPoses = _buildMoodPoses();
+
+  static List<BloubPose> _buildMoodPoses() {
+    // 0: Cross (X) symmetric contour
+    final crossIso = _buildCrossIsotropicPath();
+    final crossPts = _sampleIsotropicClockwise(crossIso);
+
+    // 1: Angry brow-block (distinct left & right contours)
+    final angryRightIso = _buildAngryRightIsotropicPath();
+    final angryRightPts = _sampleIsotropicClockwise(angryRightIso);
+    final angryLeftPts = _mirrorClockwisePreservingStart(angryRightPts);
+
+    // 2: Worried tall rounded-rectangle eye + arched brow
+    final worriedIso = _buildPillIsotropicPath(
+      rx: 0.088 * capsuleAspect,
+      ry: 0.44,
+      cr: 0.048,
+    );
+    final worriedPts = _sampleIsotropicClockwise(worriedIso);
+
+    // 3: Baymax plump dot
+    final baymaxIso = _buildPillIsotropicPath(
+      rx: 0.30,
+      ry: 0.27,
+      cr: 0.27,
+    );
+    final baymaxPts = _sampleIsotropicClockwise(baymaxIso);
+
+    // 4: Happy smiling arch
+    final archIso = _buildHappyArchIsotropicPath();
+    final archPts = _sampleIsotropicClockwise(archIso);
+
+    // 5: Square cooling glass lens (proportionate to other expressions)
+    final squareIso = _buildPillIsotropicPath(
+      rx: 0.285 * capsuleAspect,
+      ry: 0.47,
+      cr: 0.14,
+    );
+    final squarePts = _sampleIsotropicClockwise(squareIso);
+
+    // 6: Heart (proportionate to other expressions)
+    final heartIso = _heartPath(Offset.zero, 0.54);
+    final heartPts = _sampleIsotropicClockwise(heartIso);
+
+    return [
+      BloubPose(
+        expressionIndex: 0,
+        leftEyeContour: crossPts,
+        rightEyeContour: crossPts,
+        eyeCenterX: 0.44,
+        eyeCenterY: 0.02,
+        crossDistressWeight: 1.0,
+      ),
+      BloubPose(
+        expressionIndex: 1,
+        leftEyeContour: angryLeftPts,
+        rightEyeContour: angryRightPts,
+        eyeCenterX: 0.43,
+        eyeCenterY: 0.0,
+        angrySimmerWeight: 1.0,
+        blinkWeight: 0.35,
+      ),
+      BloubPose(
+        expressionIndex: 2,
+        leftEyeContour: worriedPts,
+        rightEyeContour: worriedPts,
+        eyeCenterX: 0.34,
+        eyeCenterY: 0.14,
+        browOpacity: 1.0,
+        worriedWeight: 1.0,
+        blinkWeight: 1.0,
+      ),
+      BloubPose(
+        expressionIndex: 3,
+        leftEyeContour: baymaxPts,
+        rightEyeContour: baymaxPts,
+        eyeCenterX: 0.54,
+        eyeCenterY: 0.08,
+        bridgeOpacity: 1.0,
+        bridgeWidthRatio: 0.54,
+        bridgeOffsetY: 0.10,
+        bridgeStrokeH: 0.058,
+        baymaxWeight: 1.0,
+        blinkWeight: 1.0,
+      ),
+      BloubPose(
+        expressionIndex: 4,
+        leftEyeContour: archPts,
+        rightEyeContour: archPts,
+        eyeCenterX: 0.42,
+        eyeCenterY: -0.09,
+        happyArchWeight: 1.0,
+      ),
+      BloubPose(
+        expressionIndex: 5,
+        leftEyeContour: squarePts,
+        rightEyeContour: squarePts,
+        eyeCenterX: 0.38,
+        eyeCenterY: 0.02,
+        bridgeOpacity: 1.0,
+        bridgeWidthRatio: 0.15,
+        bridgeOffsetY: -0.30,
+        bridgeStrokeH: 0.125,
+        gleamOpacity: 1.0,
+        sunglassesWeight: 1.0,
+      ),
+      BloubPose(
+        expressionIndex: 6,
+        leftEyeContour: heartPts,
+        rightEyeContour: heartPts,
+        eyeCenterX: 0.44,
+        eyeCenterY: -0.05,
+        loveHeartWeight: 1.0,
+      ),
+    ];
+  }
+
+  /// Samples [path] built in isotropic `(hh = 1.0)` space into `64` clockwise
+  /// points starting at index `0` (`moveTo` 12 o'clock), then converts to
+  /// `(x/hw, y/hh)` while preserving index `0` at top-center so bilateral
+  /// morphs never twist or break symmetry.
+  static List<Offset> _sampleIsotropicClockwise(Path path) {
+    final metrics = path.computeMetrics().toList();
+    if (metrics.isEmpty) {
+      return List<Offset>.filled(BloubPose.contourSampleCount, Offset.zero);
+    }
+    final metric = metrics.first;
+    final totalLen = metric.length;
+    const n = BloubPose.contourSampleCount;
+    final pts = <Offset>[];
+    for (var i = 0; i < n; i++) {
+      final t = metric.getTangentForOffset((totalLen * i) / n);
+      pts.add(t?.position ?? Offset.zero);
+    }
+
+    // Ensure consistent clockwise winding in screen coordinates (Y-down: area < 0)
+    // while keeping index 0 pinned at the path's 12-o'clock origin.
+    var doubleArea = 0.0;
+    for (var i = 0; i < n; i++) {
+      final a = pts[i];
+      final b = pts[(i + 1) % n];
+      doubleArea += (b.dx - a.dx) * (b.dy + a.dy);
+    }
+    final ordered = doubleArea > 0
+        ? <Offset>[pts[0], ...pts.sublist(1).reversed]
+        : pts;
+
+    return List<Offset>.generate(
+      n,
+      (i) => Offset(ordered[i].dx / capsuleAspect, ordered[i].dy),
+      growable: false,
+    );
+  }
+
+  /// Mirrors a clockwise contour starting at 12 o'clock across `x = 0` while
+  /// preserving index `0` and clockwise winding (`L[i] = mirrorX(R[n - i])`).
+  static List<Offset> _mirrorClockwisePreservingStart(List<Offset> src) {
+    final n = src.length;
+    return List<Offset>.generate(
+      n,
+      (i) {
+        final r = i == 0 ? src[0] : src[n - i];
+        return Offset(-r.dx, r.dy);
+      },
+      growable: false,
+    );
+  }
+
+  static Path _buildPillIsotropicPath({
+    required double rx,
+    required double ry,
+    required double cr,
+  }) {
+    final safeCr = math.min(cr, math.min(rx, ry));
+    return Path()
+      ..moveTo(0, -ry)
+      ..lineTo(rx - safeCr, -ry)
+      ..quadraticBezierTo(rx, -ry, rx, -ry + safeCr)
+      ..lineTo(rx, ry - safeCr)
+      ..quadraticBezierTo(rx, ry, rx - safeCr, ry)
+      ..lineTo(-rx + safeCr, ry)
+      ..quadraticBezierTo(-rx, ry, -rx, ry - safeCr)
+      ..lineTo(-rx, -ry + safeCr)
+      ..quadraticBezierTo(-rx, -ry, -rx + safeCr, -ry)
+      ..close();
+  }
+
+  static Path _buildCrossIsotropicPath() {
+    const ax = 0.25 * capsuleAspect;
+    const ay = 0.45;
+    const ht = 0.095;
+    final armLen = math.sqrt(ax * ax + ay * ay);
+    final ux = ax / armLen;
+    final uy = ay / armLen;
+    // Perpendicular vectors relative to diagonal
+    final cleftTopY = -ht / ux;
+    final cleftSideX = ht / uy;
+
+    void appendRoundCap(Path p, Offset tip, double startAng) {
+      const steps = 6;
+      for (var i = 1; i <= steps; i++) {
+        final a = startAng + (math.pi * i) / steps;
+        p.lineTo(tip.dx + ht * math.cos(a), tip.dy + ht * math.sin(a));
+      }
+    }
+
+    final diagAng = math.atan2(-uy, ux);
+    final p = Path()..moveTo(0, cleftTopY);
+
+    // Top-right arm
+    p.lineTo(
+      ax + ht * math.cos(diagAng - math.pi / 2),
+      -ay + ht * math.sin(diagAng - math.pi / 2),
+    );
+    appendRoundCap(p, const Offset(ax, -ay), diagAng - math.pi / 2);
+    p.lineTo(cleftSideX, 0);
+
+    // Bottom-right arm
+    final seAng = math.atan2(uy, ux);
+    p.lineTo(
+      ax + ht * math.cos(seAng - math.pi / 2),
+      ay + ht * math.sin(seAng - math.pi / 2),
+    );
+    appendRoundCap(p, const Offset(ax, ay), seAng - math.pi / 2);
+    p.lineTo(0, -cleftTopY);
+
+    // Bottom-left arm
+    final swAng = math.atan2(uy, -ux);
+    p.lineTo(
+      -ax + ht * math.cos(swAng - math.pi / 2),
+      ay + ht * math.sin(swAng - math.pi / 2),
+    );
+    appendRoundCap(p, const Offset(-ax, ay), swAng - math.pi / 2);
+    p.lineTo(-cleftSideX, 0);
+
+    // Top-left arm
+    final nwAng = math.atan2(-uy, -ux);
+    p.lineTo(
+      -ax + ht * math.cos(nwAng - math.pi / 2),
+      -ay + ht * math.sin(nwAng - math.pi / 2),
+    );
+    appendRoundCap(p, const Offset(-ax, -ay), nwAng - math.pi / 2);
+    p.close();
+    return p;
+  }
+
+  static Path _buildAngryRightIsotropicPath() {
+    // Centered around right eye (`+0.43 * capsuleAspect, 0.0`), starting at
+    // 12 o'clock (`x = 0`) so contour morphs remain bilaterally symmetric.
+    return _traceAngryEyeRightContour(centerX: 0.43);
+  }
+
+  static Path _traceAngryEyeRightContour({required double centerX}) {
+    double ix(double relX) => (relX - centerX) * capsuleAspect;
+
+    const wingHalfThick = 0.100;
+    const blockInnerX = 0.21;
+    const blockOuterX = 0.65;
+    const blockBotY = 0.365;
+    const botR = 0.082;
+    const topInnerR = 0.044;
+
+    final wP0 = Offset(ix(0.22), 0.055);
+    final wP1 = Offset(ix(0.54), 0.045);
+    final wP2 = Offset(ix(0.81), -0.335);
+
+    Offset wingAt(double t) {
+      final inv = 1.0 - t;
+      return Offset(
+        inv * inv * wP0.dx + 2 * inv * t * wP1.dx + t * t * wP2.dx,
+        inv * inv * wP0.dy + 2 * inv * t * wP1.dy + t * t * wP2.dy,
+      );
+    }
+
+    Offset wingNormal(double t) {
+      final tx = 2 * (1 - t) * (wP1.dx - wP0.dx) + 2 * t * (wP2.dx - wP1.dx);
+      final ty = 2 * (1 - t) * (wP1.dy - wP0.dy) + 2 * t * (wP2.dy - wP1.dy);
+      final len = math.sqrt(tx * tx + ty * ty);
+      return Offset(ty / len, -tx / len);
+    }
+
+    const ridgeSteps = 16;
+    var t12 = 0.35;
+    for (var i = 0; i < 16; i++) {
+      final pt = wingAt(t12) + wingNormal(t12) * wingHalfThick;
+      t12 = (t12 - pt.dx * 0.45).clamp(0.05, 0.85);
+    }
+    final topStart = wingAt(t12) + wingNormal(t12) * wingHalfThick;
+    final p = Path()..moveTo(0.0, topStart.dy);
+
+    for (var i = 1; i <= ridgeSteps; i++) {
+      final t = t12 + (1.0 - t12) * (i / ridgeSteps);
+      final pt = wingAt(t) + wingNormal(t) * wingHalfThick;
+      p.lineTo(pt.dx, pt.dy);
+    }
+
+    final tipN = wingNormal(1.0);
+    final tipAng = math.atan2(tipN.dy, tipN.dx);
+    const capSteps = 8;
+    for (var i = 1; i <= capSteps; i++) {
+      final a = tipAng + (math.pi * i) / capSteps;
+      p.lineTo(
+        wP2.dx + wingHalfThick * math.cos(a),
+        wP2.dy + wingHalfThick * math.sin(a),
+      );
+    }
+
+    final outerWallX = ix(blockOuterX);
+    var joinY = 0.02;
+    for (var i = ridgeSteps - 1; i >= 0; i--) {
+      final t = i / ridgeSteps;
+      final pt = wingAt(t) - wingNormal(t) * wingHalfThick;
+      if (pt.dx <= outerWallX) {
+        joinY = pt.dy;
+        break;
+      }
+      p.lineTo(pt.dx, pt.dy);
+    }
+
+    final innerWallX = ix(blockInnerX);
+    final innerStart = wingAt(0.0) + wingNormal(0.0) * wingHalfThick;
+    p
+      ..lineTo(outerWallX, joinY)
+      ..lineTo(outerWallX, blockBotY - botR)
+      ..quadraticBezierTo(outerWallX, blockBotY, outerWallX - botR, blockBotY)
+      ..lineTo(innerWallX + botR, blockBotY)
+      ..quadraticBezierTo(innerWallX, blockBotY, innerWallX, blockBotY - botR)
+      ..lineTo(innerWallX, innerStart.dy + topInnerR)
+      ..quadraticBezierTo(
+        innerWallX,
+        innerStart.dy,
+        innerWallX + topInnerR,
+        innerStart.dy,
+      );
+    // Complete left half of top curve continuously back to 12 o'clock apex
+    for (var i = 1; i < 8; i++) {
+      final t = t12 * (i / 8);
+      final pt = wingAt(t) + wingNormal(t) * wingHalfThick;
+      if (pt.dx > innerWallX + topInnerR) {
+        p.lineTo(pt.dx, pt.dy);
+      }
+    }
+    p
+      ..lineTo(0.0, topStart.dy)
+      ..close();
+    return p;
+  }
+
+  static Path _buildHappyArchIsotropicPath() {
+    // Centered around `(0, -0.09)` with moveTo at exact 12-o'clock apex.
+    const span = 0.275 * capsuleAspect;
+    const baseY = 0.13; // 0.04 - (-0.09)
+    const ctrlY = -0.37; // -0.46 - (-0.09)
+    const ht = 0.084;
+
+    Offset centerAt(double u) {
+      final t = (u + 1.0) * 0.5;
+      final inv = 1.0 - t;
+      final x = inv * inv * (-span) + t * t * span;
+      final y = inv * inv * baseY + 2 * inv * t * ctrlY + t * t * baseY;
+      return Offset(x, y);
+    }
+
+    Offset upNormal(double u) {
+      final t = (u + 1.0) * 0.5;
+      const tx = 2 * span;
+      final ty = 2 * (1 - 2 * t) * (ctrlY - baseY);
+      final len = math.sqrt(tx * tx + ty * ty);
+      return Offset(ty / len, -tx / len);
+    }
+
+    const steps = 16;
+    const mid = steps ~/ 2;
+    final outerPts = <Offset>[];
+    final innerPts = <Offset>[];
+    for (var i = 0; i <= steps; i++) {
+      final u = -1.0 + (2.0 * i) / steps;
+      final c = centerAt(u);
+      final n = upNormal(u);
+      outerPts.add(c + n * ht);
+      innerPts.add(c - n * ht);
+    }
+
+    final p = Path()..moveTo(outerPts[mid].dx, outerPts[mid].dy);
+    for (var i = mid + 1; i < outerPts.length; i++) {
+      p.lineTo(outerPts[i].dx, outerPts[i].dy);
+    }
+
+    // Right semicircular endcap
+    final rightC = centerAt(1.0);
+    final rightN = upNormal(1.0);
+    final rAng = math.atan2(rightN.dy, rightN.dx);
+    for (var i = 1; i <= 5; i++) {
+      final a = rAng + (math.pi * i) / 5;
+      p.lineTo(rightC.dx + ht * math.cos(a), rightC.dy + ht * math.sin(a));
+    }
+
+    // Inner return
+    for (var i = innerPts.length - 1; i >= 0; i--) {
+      p.lineTo(innerPts[i].dx, innerPts[i].dy);
+    }
+
+    // Left semicircular endcap
+    final leftC = centerAt(-1.0);
+    final leftN = upNormal(-1.0);
+    final lAng = math.atan2(-leftN.dy, -leftN.dx);
+    for (var i = 1; i <= 5; i++) {
+      final a = lAng + (math.pi * i) / 5;
+      p.lineTo(leftC.dx + ht * math.cos(a), leftC.dy + ht * math.sin(a));
+    }
+
+    // Complete left outer half back to 12 o'clock apex
+    for (var i = 1; i < mid; i++) {
+      p.lineTo(outerPts[i].dx, outerPts[i].dy);
+    }
+    p.close();
+    return p;
+  }
+
+  /// Continuously samples an interpolated [BloubPose] across `0.0..6.0`.
   static BloubPose sampleMoodProgress(double progress) {
     final clamped = progress.clamp(0.0, (moodPoses.length - 1).toDouble());
     final lo = clamped.floor();
     final hi = clamped.ceil();
     final t = clamped - lo;
     if (t <= 0.0001 || lo == hi) return moodPoses[lo];
-    return BloubPose.lerp(moodPoses[lo], moodPoses[hi], t);
+    return BloubPose.interpolate(moodPoses[lo], moodPoses[hi], t);
+  }
+
+  static double _easeOutQuint(double t) {
+    final inv = 1.0 - t.clamp(0.0, 1.0);
+    return 1.0 - inv * inv * inv * inv * inv;
   }
 
   static double _deg(double d) => (d * math.pi) / 180.0;
   static String _f(double v) => v.toStringAsFixed(2);
 
   static String _colorToHex(Color c) {
-    final r = (c.r * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
-    final g = (c.g * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
-    final b = (c.b * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final r =
+        (c.r * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final g =
+        (c.g * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
+    final b =
+        (c.b * 255.0).round().clamp(0, 255).toRadixString(16).padLeft(2, '0');
     return '#$r$g$b'.toUpperCase();
   }
 
-  static double _colorDistanceSq(Color a, Color b) {
-    final dr = a.r - b.r;
-    final dg = a.g - b.g;
-    final db = a.b - b.b;
-    return dr * dr + dg * dg + db * db;
-  }
+  static Path _heartPath(Offset center, double size) {
+    Offset pt(double x, double y) => center + Offset(x * size, y * size);
 
-  static bool _needsContrastShift(Color a, Color b) =>
-      _colorDistanceSq(a, b) < 0.14;
+    final topDip = pt(0.0, -0.26);
+    final cL1 = pt(-0.44, -0.88);
+    final cL2 = pt(-1.14, -0.30);
+    final leftSide = pt(-0.96, 0.16);
+    final cL3 = pt(-0.78, 0.58);
+    final cL4 = pt(-0.22, 0.88);
+    final bottomTip = pt(0.0, 1.04);
+    final cR4 = pt(0.22, 0.88);
+    final cR3 = pt(0.78, 0.58);
+    final rightSide = pt(0.96, 0.16);
+    final cR2 = pt(1.14, -0.30);
+    final cR1 = pt(0.44, -0.88);
 
-  static Offset _rotatePoint(Offset p, double deg) {
-    if (deg.abs() < 0.01) return p;
-    final rad = _deg(deg);
-    final c = math.cos(rad);
-    final s = math.sin(rad);
-    return Offset(p.dx * c - p.dy * s, p.dx * s + p.dy * c);
-  }
-
-  static _BloubLayout _computeLayout(
-    Offset center,
-    double r,
-    BloubPose pose, {
-    double dOffsetX = 0.0,
-    double dOffsetY = 0.0,
-    double dRollDeg = 0.0,
-  }) {
-    final roll = pose.rollDeg + dRollDeg;
-    final faceCenter = center +
-        Offset((pose.faceOffsetX + dOffsetX) * r, (pose.faceOffsetY + dOffsetY) * r);
-    final leftEye = faceCenter +
-        _rotatePoint(Offset(-pose.eyeSplit * r, pose.eyeOffsetY * r), roll);
-    final rightEye = faceCenter +
-        _rotatePoint(Offset(pose.eyeSplit * r, pose.eyeOffsetY * r), roll);
-    final mouth =
-        faceCenter + _rotatePoint(Offset(0.0, pose.mouthDrop * r), roll);
-    final cheekSide = pose.tongueOpacity > 0.5 ? 0.52 : 0.55;
-    final leftCheek = faceCenter +
-        _rotatePoint(Offset(-cheekSide * r, pose.cheekOffsetY * r), roll);
-    final rightCheek = faceCenter +
-        _rotatePoint(Offset(cheekSide * r, pose.cheekOffsetY * r), roll);
-
-    return _BloubLayout(
-      center: center,
-      radius: r,
-      rollDeg: roll,
-      faceCenter: faceCenter,
-      leftEye: leftEye,
-      rightEye: rightEye,
-      mouth: mouth,
-      leftCheek: leftCheek,
-      rightCheek: rightCheek,
-    );
-  }
-
-  /// Resolves the 5 control points `(p0, q0, apex, q1, p2)` of a curve/chevron feature.
-  ///
-  /// Uses de Casteljau midpoint split so `chevron = 0` matches an exact smooth
-  /// quadratic parabola and `chevron = 1` produces a crisp V-chevron `^`.
-  static ({Offset p0, Offset q0, Offset apex, Offset q1, Offset p2, bool isPolyline})
-      _featureGeometry(
-    Offset origin,
-    BloubStrokeSpec spec,
-    double radius, {
-    double blinkFactor = 1.0,
-    double headRollDeg = 0.0,
-  }) {
-    final span = spec.halfSpan * radius;
-    final drop = spec.drop * radius;
-    final arch = spec.arch * radius;
-    final effBlink = math.min(blinkFactor, spec.open).clamp(0.0, 1.0);
-    final vScale = 0.35 + 0.65 * effBlink;
-    final chevron = spec.chevron.clamp(0.0, 1.0);
-    final qY = ui.lerpDouble(-arch, (drop - arch) * 0.5, chevron)!;
-
-    Offset mapPt(Offset local) {
-      final squashed = Offset(local.dx, local.dy * vScale);
-      return origin + _rotatePoint(squashed, spec.tiltDeg + headRollDeg);
-    }
-
-    return (
-      p0: mapPt(Offset(-span, drop)),
-      q0: mapPt(Offset(-span * 0.5, qY)),
-      apex: mapPt(Offset(0.0, -arch)),
-      q1: mapPt(Offset(span * 0.5, qY)),
-      p2: mapPt(Offset(span, drop)),
-      isPolyline: chevron >= 0.99,
-    );
-  }
-
-  static ui.Path _buildCurvePath(
-    Offset origin,
-    BloubStrokeSpec spec,
-    double radius, {
-    double blinkFactor = 1.0,
-    double headRollDeg = 0.0,
-  }) {
-    final g = _featureGeometry(
-      origin,
-      spec,
-      radius,
-      blinkFactor: blinkFactor,
-      headRollDeg: headRollDeg,
-    );
-    final path = ui.Path()..moveTo(g.p0.dx, g.p0.dy);
-    if (g.isPolyline) {
-      path
-        ..lineTo(g.apex.dx, g.apex.dy)
-        ..lineTo(g.p2.dx, g.p2.dy);
-    } else if (spec.chevron < 0.01) {
-      final ctrl = origin +
-          _rotatePoint(
-            Offset(
-              0.0,
-              (-2.0 * spec.arch - spec.drop) *
-                  radius *
-                  (0.35 + 0.65 * math.min(blinkFactor, spec.open).clamp(0.0, 1.0)),
-            ),
-            spec.tiltDeg + headRollDeg,
-          );
-      path.quadraticBezierTo(ctrl.dx, ctrl.dy, g.p2.dx, g.p2.dy);
-    } else {
-      path
-        ..quadraticBezierTo(g.q0.dx, g.q0.dy, g.apex.dx, g.apex.dy)
-        ..quadraticBezierTo(g.q1.dx, g.q1.dy, g.p2.dx, g.p2.dy);
-    }
-    return path;
-  }
-
-  static String _buildCurveSvgD(
-    Offset origin,
-    BloubStrokeSpec spec,
-    double radius, {
-    double headRollDeg = 0.0,
-  }) {
-    final g = _featureGeometry(
-      origin,
-      spec,
-      radius,
-      headRollDeg: headRollDeg,
-    );
-    if (g.isPolyline) {
-      return 'M${_f(g.p0.dx)} ${_f(g.p0.dy)}'
-          'L${_f(g.apex.dx)} ${_f(g.apex.dy)}'
-          'L${_f(g.p2.dx)} ${_f(g.p2.dy)}';
-    }
-    if (spec.chevron < 0.01) {
-      final ctrl = origin +
-          _rotatePoint(
-            Offset(0.0, (-2.0 * spec.arch - spec.drop) * radius),
-            spec.tiltDeg + headRollDeg,
-          );
-      return 'M${_f(g.p0.dx)} ${_f(g.p0.dy)}'
-          'Q${_f(ctrl.dx)} ${_f(ctrl.dy)} ${_f(g.p2.dx)} ${_f(g.p2.dy)}';
-    }
-    return 'M${_f(g.p0.dx)} ${_f(g.p0.dy)}'
-        'Q${_f(g.q0.dx)} ${_f(g.q0.dy)} ${_f(g.apex.dx)} ${_f(g.apex.dy)}'
-        'Q${_f(g.q1.dx)} ${_f(g.q1.dy)} ${_f(g.p2.dx)} ${_f(g.p2.dy)}';
-  }
-
-  /// Bottom intersection `y` on the outer black circle at horizontal offset `x`.
-  static double _circleBottomY(Offset center, double r, double x) {
-    final dx = x - center.dx;
-    final rem = r * r - dx * dx;
-    return center.dy + (rem > 0 ? math.sqrt(rem) : 0.0);
-  }
-
-  static String _clippedBarSvgD(
-    Offset center,
-    double r,
-    double leftX,
-    double rightX,
-    double topY,
-  ) {
-    final by0 = _circleBottomY(center, r, leftX);
-    final by1 = _circleBottomY(center, r, rightX);
-    return 'M${_f(leftX)} ${_f(topY)}'
-        'L${_f(rightX)} ${_f(topY)}'
-        'L${_f(rightX)} ${_f(by1)}'
-        'A${_f(r)} ${_f(r)} 0 0 1 ${_f(leftX)} ${_f(by0)}Z';
-  }
-
-  static ui.Path _sparklePath(Offset c, double r, {double angleDeg = 0.0}) {
-    final inner = r * 0.24;
-    Offset pt(double dx, double dy) => c + _rotatePoint(Offset(dx, dy), angleDeg);
-    final pTop = pt(0, -r);
-    final pRight = pt(r, 0);
-    final pBottom = pt(0, r);
-    final pLeft = pt(-r, 0);
-    final cTR = pt(inner * 0.35, -inner * 0.35);
-    final cBR = pt(inner * 0.35, inner * 0.35);
-    final cBL = pt(-inner * 0.35, inner * 0.35);
-    final cTL = pt(-inner * 0.35, -inner * 0.35);
-    return ui.Path()
-      ..moveTo(pTop.dx, pTop.dy)
-      ..quadraticBezierTo(cTR.dx, cTR.dy, pRight.dx, pRight.dy)
-      ..quadraticBezierTo(cBR.dx, cBR.dy, pBottom.dx, pBottom.dy)
-      ..quadraticBezierTo(cBL.dx, cBL.dy, pLeft.dx, pLeft.dy)
-      ..quadraticBezierTo(cTL.dx, cTL.dy, pTop.dx, pTop.dy)
+    return Path()
+      ..moveTo(topDip.dx, topDip.dy)
+      ..cubicTo(cR1.dx, cR1.dy, cR2.dx, cR2.dy, rightSide.dx, rightSide.dy)
+      ..cubicTo(cR3.dx, cR3.dy, cR4.dx, cR4.dy, bottomTip.dx, bottomTip.dy)
+      ..cubicTo(cL4.dx, cL4.dy, cL3.dx, cL3.dy, leftSide.dx, leftSide.dy)
+      ..cubicTo(cL2.dx, cL2.dy, cL1.dx, cL1.dy, topDip.dx, topDip.dy)
       ..close();
   }
 
-  static String _sparkleSvgD(Offset c, double r) {
-    final inner = r * 0.24;
-    return 'M${_f(c.dx)} ${_f(c.dy - r)}'
-        'Q${_f(c.dx + inner * 0.35)} ${_f(c.dy - inner * 0.35)} ${_f(c.dx + r)} ${_f(c.dy)}'
-        'Q${_f(c.dx + inner * 0.35)} ${_f(c.dy + inner * 0.35)} ${_f(c.dx)} ${_f(c.dy + r)}'
-        'Q${_f(c.dx - inner * 0.35)} ${_f(c.dy + inner * 0.35)} ${_f(c.dx - r)} ${_f(c.dy)}'
-        'Q${_f(c.dx - inner * 0.35)} ${_f(c.dy - inner * 0.35)} ${_f(c.dx)} ${_f(c.dy - r)}Z';
+  static String _heartSvgD(Offset center, double size) {
+    Offset pt(double x, double y) => center + Offset(x * size, y * size);
+
+    final topDip = pt(0.0, -0.26);
+    final cL1 = pt(-0.44, -0.88);
+    final cL2 = pt(-1.14, -0.30);
+    final leftSide = pt(-0.96, 0.16);
+    final cL3 = pt(-0.78, 0.58);
+    final cL4 = pt(-0.22, 0.88);
+    final bottomTip = pt(0.0, 1.04);
+    final cR4 = pt(0.22, 0.88);
+    final cR3 = pt(0.78, 0.58);
+    final rightSide = pt(0.96, 0.16);
+    final cR2 = pt(1.14, -0.30);
+    final cR1 = pt(0.44, -0.88);
+
+    return 'M${_f(topDip.dx)} ${_f(topDip.dy)}'
+        'C${_f(cL1.dx)} ${_f(cL1.dy)} ${_f(cL2.dx)} ${_f(cL2.dy)} ${_f(leftSide.dx)} ${_f(leftSide.dy)}'
+        'C${_f(cL3.dx)} ${_f(cL3.dy)} ${_f(cL4.dx)} ${_f(cL4.dy)} ${_f(bottomTip.dx)} ${_f(bottomTip.dy)}'
+        'C${_f(cR4.dx)} ${_f(cR4.dy)} ${_f(cR3.dx)} ${_f(cR3.dy)} ${_f(rightSide.dx)} ${_f(rightSide.dy)}'
+        'C${_f(cR2.dx)} ${_f(cR2.dy)} ${_f(cR1.dx)} ${_f(cR1.dy)} ${_f(topDip.dx)} ${_f(topDip.dy)}Z';
   }
 
-  /// Generates the pink tongue capsule sticking upward along the right side of the smile.
-  ///
-  /// When [u] varies (`0.45..0.66`), the tongue sweeps cleanly along the quadratic
-  /// smile curve without detaching from the mouth stroke.
-  static ({
-    Offset anchor,
-    double angleDeg,
-    double halfW,
-    double topH,
-    double bottomH,
-  }) _tongueMetrics(
-    Offset mouthPos,
-    BloubStrokeSpec mouthSpec,
-    double r,
-    double rollDeg, {
-    double u = 0.633,
-    double stretchScale = 1.0,
-    double angleWiggleDeg = 0.0,
-  }) {
-    final t = ((1.0 + u) * 0.5).clamp(0.0, 1.0);
-    final inv = 1.0 - t;
-    final drop = mouthSpec.drop * r;
-    final ctrlY = (-2.0 * mouthSpec.arch - mouthSpec.drop) * r;
-    final localX = u * mouthSpec.halfSpan * r;
-    final localY = inv * inv * drop + 2.0 * inv * t * ctrlY + t * t * drop;
-    final anchor = mouthPos + _rotatePoint(Offset(localX, localY), rollDeg);
-    return (
-      anchor: anchor,
-      angleDeg: rollDeg - 15.0 + angleWiggleDeg,
-      halfW: 0.086 * r,
-      topH: 0.145 * r * stretchScale,
-      bottomH: 0.025 * r,
-    );
-  }
-
-  static ui.Path _tonguePath(
-    ({Offset anchor, double angleDeg, double halfW, double topH, double bottomH}) t,
-  ) {
-    final rect = RRect.fromLTRBAndCorners(
-      -t.halfW,
-      -t.topH,
-      t.halfW,
-      t.bottomH,
-      topLeft: Radius.circular(t.halfW),
-      topRight: Radius.circular(t.halfW),
-      bottomLeft: Radius.circular(t.halfW * 0.45),
-      bottomRight: Radius.circular(t.halfW * 0.45),
-    );
-    return ui.Path()..addRRect(rect);
-  }
-
-  static ({
-    Offset bridgeStart,
-    Offset bridgeEnd,
-    Offset templeStart,
-    Offset templeEnd,
-    Offset sparkleCenter,
-  }) _glassesMetrics(_BloubLayout layout) {
-    final r = layout.radius;
-    final leftLens = layout.leftEye;
-    final rightLens = layout.rightEye;
-    final templeDir = _rotatePoint(Offset(-0.185 * r, 0.0), layout.rollDeg);
-    final templeInner = _rotatePoint(Offset(-0.120 * r, 0.0), layout.rollDeg);
-    final sparkleOffset =
-        _rotatePoint(Offset(0.170 * r, -0.132 * r), layout.rollDeg);
-    return (
-      bridgeStart: leftLens,
-      bridgeEnd: rightLens,
-      templeStart: leftLens + templeDir,
-      templeEnd: leftLens + templeInner,
-      sparkleCenter: rightLens + sparkleOffset,
-    );
-  }
-
-  static ({
-    Offset smallDot,
-    double smallR,
-    List<(Offset center, double radius)> cloudLobes,
-    double alpha,
-  }) _sighMetrics(
-    Offset mouthPos,
-    double r,
-    double rollDeg, {
-    bool animate = false,
-    double phase = 0.0,
-  }) {
-    if (!animate) {
-      Offset p(double dx, double dy) =>
-          mouthPos + _rotatePoint(Offset(dx * r, dy * r), rollDeg);
-      final c = p(0.095, 0.255);
-      Offset lobe(double dx, double dy) =>
-          c + _rotatePoint(Offset(dx * r, dy * r), rollDeg);
-      return (
-        smallDot: p(-0.095, 0.165),
-        smallR: 0.050 * r,
-        cloudLobes: [
-          (lobe(0.0, -0.042), 0.068 * r),
-          (lobe(-0.050, 0.030), 0.056 * r),
-          (lobe(0.054, 0.030), 0.056 * r),
-        ],
-        alpha: 1.0,
-      );
-    }
-
-    // 5 blow cycles per 12s (2.4s each): brief inhale pause then exhale puff gliding out.
-    final cycle = (phase * 5.0) % 1.0;
-    if (cycle < 0.18) {
-      return (
-        smallDot: mouthPos,
-        smallR: 0.0,
-        cloudLobes: const [],
-        alpha: 0.0,
-      );
-    }
-    final p = ((cycle - 0.18) / 0.82).clamp(0.0, 1.0);
-    final easeOut = 1.0 - math.pow(1.0 - p, 2.2).toDouble();
-    final fadeIn = (p / 0.08).clamp(0.0, 1.0);
-    final fadeOut = p > 0.58 ? (1.0 - (p - 0.58) / 0.42).clamp(0.0, 1.0) : 1.0;
-    final alpha = fadeIn * fadeOut;
-
-    final dotX = ui.lerpDouble(-0.045, -0.130, easeOut)!;
-    final dotY = ui.lerpDouble(0.085, 0.220, easeOut)!;
-    final dotScale = 0.55 + 0.55 * easeOut;
-
-    final pCloud = ((p - 0.04) / 0.96).clamp(0.0, 1.0);
-    final cloudEase = 1.0 - math.pow(1.0 - pCloud, 2.0).toDouble();
-    final cloudX = ui.lerpDouble(0.030, 0.145, cloudEase)!;
-    final cloudY = ui.lerpDouble(0.115, 0.315, cloudEase)!;
-    final cloudScale = 0.52 + 0.68 * cloudEase;
-
-    final cloudCenter =
-        mouthPos + _rotatePoint(Offset(cloudX * r, cloudY * r), rollDeg);
-    Offset lobe(double dx, double dy) =>
-        cloudCenter + _rotatePoint(Offset(dx * r * cloudScale, dy * r * cloudScale), rollDeg);
-
-    return (
-      smallDot: mouthPos + _rotatePoint(Offset(dotX * r, dotY * r), rollDeg),
-      smallR: 0.048 * r * dotScale,
-      cloudLobes: [
-        (lobe(0.0, -0.042), 0.068 * r * cloudScale),
-        (lobe(-0.050, 0.030), 0.056 * r * cloudScale),
-        (lobe(0.054, 0.030), 0.056 * r * cloudScale),
-      ],
-      alpha: alpha,
-    );
-  }
-
-  static List<Offset> _sleepZPoints(
-    _BloubLayout layout, {
-    double offsetX = 0.0,
-    double offsetY = 0.0,
-    double scale = 1.0,
-    double tiltOffsetDeg = 0.0,
-  }) {
-    final r = layout.radius;
-    final zCenter = layout.faceCenter +
-        _rotatePoint(Offset(0.49 * r + offsetX, -0.37 * r + offsetY), layout.rollDeg);
-    final zs = 0.068 * r * scale;
-    final rot = layout.rollDeg - 8.0 + tiltOffsetDeg;
-    return [
-      zCenter + _rotatePoint(Offset(-zs, -zs), rot),
-      zCenter + _rotatePoint(Offset(zs, -zs), rot),
-      zCenter + _rotatePoint(Offset(-zs, zs), rot),
-      zCenter + _rotatePoint(Offset(zs, zs), rot),
-    ];
-  }
-
-  /// Generates a standalone `512x512` flat black circular Bloub SVG string
-  /// with crisp white expressions and themed accent effects.
+  /// Generates a standalone `512x512` SVG representing [moodIndex] (`0..6`).
   static String buildSvgString(int moodIndex) {
-    final clamped = moodIndex.clamp(0, moodPoses.length - 1);
-    final pose = moodPoses[clamped];
-    const center = Offset(svgViewBoxSize * 0.5, svgViewBoxSize * 0.5);
-    const r = svgRadius;
-    final layout = _computeLayout(center, r, pose);
+    final idx = moodIndex.clamp(0, moodPoses.length - 1);
+    const s = svgViewBoxSize;
+    const cx = s * 0.5;
+    const cy = s * 0.5;
+    const capW = s * capsuleWidthRatio;
+    const capH = s * capsuleHeightRatio;
+    const hw = capW * 0.5;
+    const hh = capH * 0.5;
+    const capLeft = cx - hw;
+    const capTop = cy - hh;
+    const borderW = capH * capsuleBorderHeightRatio;
 
-    final cheekColor = Color.lerp(subtleCheekColor, warmCheekColor, pose.cheekIntensity)!;
-    final cheekColorHex = _colorToHex(cheekColor);
+    final buf = StringBuffer()
+      ..write('<svg xmlns="http://www.w3.org/2000/svg" '
+          'width="512" height="512" viewBox="0 0 512 512">')
+      ..write(
+        '<rect x="${_f(capLeft)}" y="${_f(capTop)}" '
+        'width="${_f(capW)}" height="${_f(capH)}" '
+        'rx="${_f(hh)}" ry="${_f(hh)}" '
+        'fill="$capsuleFillHex" stroke="$inkHex" '
+        'stroke-width="${_f(borderW)}"/>',
+      );
 
-    final buf = StringBuffer();
-    buf.write(
-      '<svg width="512" height="512" viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">',
-    );
-    buf.write(
-      '<defs><clipPath id="bloub_clip_$clamped">'
-      '<circle cx="${_f(center.dx)}" cy="${_f(center.dy)}" r="${_f(r)}"/>'
-      '</clipPath></defs>',
-    );
-
-    // Matte black circle base
-    buf.write(
-      '<circle cx="${_f(center.dx)}" cy="${_f(center.dy)}" r="${_f(r)}" fill="$bodyHex"/>',
-    );
-    buf.write('<g clip-path="url(#bloub_clip_$clamped)">');
-
-    // Warm cheeks
-    buf.write(
-      '<ellipse cx="${_f(layout.leftCheek.dx)}" cy="${_f(layout.leftCheek.dy)}" '
-      'rx="${_f(0.112 * r)}" ry="${_f(0.088 * r)}" fill="$cheekColorHex"/>',
-    );
-    buf.write(
-      '<ellipse cx="${_f(layout.rightCheek.dx)}" cy="${_f(layout.rightCheek.dy)}" '
-      'rx="${_f(0.112 * r)}" ry="${_f(0.088 * r)}" fill="$cheekColorHex"/>',
-    );
-
-    // 0: Vertical blue tears trimmed cleanly to circle arc (works even if clipPath is ignored)
-    if (pose.tearOpacity > 0.01) {
-      const tearW = 0.205 * r;
-      const hiW = 0.058 * r;
-      for (final eyePos in [layout.leftEye, layout.rightEye]) {
-        final tearTop = eyePos.dy - 0.015 * r;
-        final leftX = eyePos.dx - tearW * 0.5;
-        final rightX = eyePos.dx + tearW * 0.5;
-        buf.write(
-          '<path d="${_clippedBarSvgD(center, r, leftX, rightX, tearTop)}" fill="$blueAccentHex"/>',
-        );
-        final hiLeft = eyePos.dx - 0.062 * r;
-        final hiRight = hiLeft + hiW;
-        buf.write(
-          '<path d="${_clippedBarSvgD(center, r, hiLeft, hiRight, eyePos.dy + 0.005 * r)}" '
-          'fill="$blueHighlightHex"/>',
-        );
-      }
+    switch (idx) {
+      case 0:
+        _appendCrossEyesSvg(buf, cx, cy, hw, hh);
+        break;
+      case 1:
+        _appendAngryEyesSvg(buf, cx, cy, hw, hh);
+        break;
+      case 2:
+        _appendWorriedEyesSvg(buf, cx, cy, hw, hh);
+        break;
+      case 3:
+        _appendBaymaxEyesSvg(buf, cx, cy, hw, hh);
+        break;
+      case 4:
+        _appendHappyArchEyesSvg(buf, cx, cy, hw, hh);
+        break;
+      case 5:
+        _appendSunglassesSvg(buf, cx, cy, hw, hh);
+        break;
+      case 6:
+        _appendHeartEyesSvg(buf, cx, cy, hw, hh);
+        break;
     }
 
-    // 5: Cool sunglasses bridge + left temple arm (behind round lenses)
-    if (pose.glassesOpacity > 0.01) {
-      final gm = _glassesMetrics(layout);
-      buf.write(
-        '<line x1="${_f(gm.templeStart.dx)}" y1="${_f(gm.templeStart.dy)}" '
-        'x2="${_f(gm.templeEnd.dx)}" y2="${_f(gm.templeEnd.dy)}" '
-        'stroke="$featureHex" stroke-width="${_f(0.038 * r)}" stroke-linecap="round"/>',
-      );
-      buf.write(
-        '<line x1="${_f(gm.bridgeStart.dx)}" y1="${_f(gm.bridgeStart.dy)}" '
-        'x2="${_f(gm.bridgeEnd.dx)}" y2="${_f(gm.bridgeEnd.dy)}" '
-        'stroke="$featureHex" stroke-width="${_f(0.038 * r)}" stroke-linecap="round"/>',
-      );
-    }
-
-    // 6: Coral-pink tongue peeking up from right side of smile (under mouth stroke)
-    if (pose.tongueOpacity > 0.01) {
-      final t = _tongueMetrics(layout.mouth, pose.mouth, r, pose.rollDeg);
-      buf.write(
-        '<g transform="translate(${_f(t.anchor.dx)},${_f(t.anchor.dy)}) rotate(${_f(t.angleDeg)})">',
-      );
-      buf.write(
-        '<rect x="${_f(-t.halfW)}" y="${_f(-t.topH)}" '
-        'width="${_f(t.halfW * 2)}" height="${_f(t.topH + t.bottomH)}" '
-        'rx="${_f(t.halfW)}" fill="$tongueHex"/>',
-      );
-      buf.write(
-        '<line x1="0" y1="${_f(-t.topH * 0.56)}" x2="0" y2="${_f(-0.012 * r)}" '
-        'stroke="$bodyHex" stroke-width="${_f(0.022 * r)}" stroke-linecap="round"/>',
-      );
-      buf.write('</g>');
-    }
-
-    // Crisp white eyes & mouth (circles emit <circle>, curves/chevrons emit <path>)
-    for (final (origin, spec) in [
-      (layout.leftEye, pose.leftEye),
-      (layout.rightEye, pose.rightEye),
-      (layout.mouth, pose.mouth),
-    ]) {
-      final span = spec.halfSpan * r;
-      if (span < 0.5) {
-        buf.write(
-          '<circle cx="${_f(origin.dx)}" cy="${_f(origin.dy)}" '
-          'r="${_f(spec.thickness * r * 0.5)}" fill="$featureHex"/>',
-        );
-      } else {
-        final d = _buildCurveSvgD(origin, spec, r, headRollDeg: pose.rollDeg);
-        buf.write(
-          '<path d="$d" stroke="$featureHex" stroke-width="${_f(spec.thickness * r)}" '
-          'stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
-        );
-      }
-    }
-
-    // 1: Sigh puff dot + cloud cluster
-    if (pose.sighOpacity > 0.01) {
-      final sigh = _sighMetrics(layout.mouth, r, pose.rollDeg);
-      buf.write(
-        '<circle cx="${_f(sigh.smallDot.dx)}" cy="${_f(sigh.smallDot.dy)}" '
-        'r="${_f(sigh.smallR)}" fill="$sighHex"/>',
-      );
-      for (final (c, rad) in sigh.cloudLobes) {
-        buf.write(
-          '<circle cx="${_f(c.dx)}" cy="${_f(c.dy)}" '
-          'r="${_f(rad)}" fill="$sighHex"/>',
-        );
-      }
-    }
-
-    // 2: Floating blue Z
-    if (pose.sleepZOpacity > 0.01) {
-      final zPts = _sleepZPoints(layout);
-      buf.write(
-        '<path d="M${_f(zPts[0].dx)} ${_f(zPts[0].dy)}'
-        'L${_f(zPts[1].dx)} ${_f(zPts[1].dy)}'
-        'L${_f(zPts[2].dx)} ${_f(zPts[2].dy)}'
-        'L${_f(zPts[3].dx)} ${_f(zPts[3].dy)}" '
-        'stroke="$blueAccentHex" stroke-width="${_f(0.044 * r)}" '
-        'stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
-      );
-    }
-
-    // 5: Golden 4-point sparkle star on sunglasses rim
-    if (pose.sparkleOpacity > 0.01) {
-      final gm = _glassesMetrics(layout);
-      buf.write(
-        '<path d="${_sparkleSvgD(gm.sparkleCenter, 0.135 * r)}" fill="$sparkleHex"/>',
-      );
-    }
-
-    buf.write('</g></svg>');
+    buf.write('</svg>');
     return buf.toString();
   }
 
-  /// Paints the live animated Bloub onto [canvas] at [size].
+  static void _appendCrossEyesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final exOffset = 0.44 * hw;
+    final ey = cy + 0.02 * hh;
+    final ax = 0.25 * hw;
+    final ay = 0.45 * hh;
+    final sw = 0.190 * hh;
+
+    for (final sign in const [-1.0, 1.0]) {
+      final ex = cx + sign * exOffset;
+      buf
+        ..write(
+          '<line x1="${_f(ex - ax)}" y1="${_f(ey - ay)}" '
+          'x2="${_f(ex + ax)}" y2="${_f(ey + ay)}" '
+          'stroke="$inkHex" stroke-width="${_f(sw)}" stroke-linecap="round"/>',
+        )
+        ..write(
+          '<line x1="${_f(ex + ax)}" y1="${_f(ey - ay)}" '
+          'x2="${_f(ex - ax)}" y2="${_f(ey + ay)}" '
+          'stroke="$inkHex" stroke-width="${_f(sw)}" stroke-linecap="round"/>',
+        );
+    }
+  }
+
+  static void _appendAngryEyesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final rightContour = moodPoses[1].rightEyeContour;
+    final leftContour = moodPoses[1].leftEyeContour;
+    final eyeCenterX = moodPoses[1].eyeCenterX * hw;
+
+    void emitContour(List<Offset> pts, double ex) {
+      final d = StringBuffer()
+        ..write('M${_f(ex + pts[0].dx * hw)} ${_f(cy + pts[0].dy * hh)}');
+      for (var i = 1; i < pts.length; i++) {
+        d.write('L${_f(ex + pts[i].dx * hw)} ${_f(cy + pts[i].dy * hh)}');
+      }
+      d.write('Z');
+      buf.write('<path d="$d" fill="$inkHex"/>');
+    }
+
+    emitContour(leftContour, cx - eyeCenterX);
+    emitContour(rightContour, cx + eyeCenterX);
+  }
+
+  static void _appendWorriedEyesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final rw = 0.176 * hw;
+    final rh = 0.88 * hh;
+    final rCorner = 0.048 * hh;
+    final eyeOffset = 0.34 * hw;
+    final eyeY = cy + 0.14 * hh;
+    final browSw = 0.098 * hh;
+
+    for (final sign in const [-1.0, 1.0]) {
+      final ex = cx + sign * eyeOffset;
+      buf.write(
+        '<rect x="${_f(ex - rw * 0.5)}" y="${_f(eyeY - rh * 0.5)}" '
+        'width="${_f(rw)}" height="${_f(rh)}" '
+        'rx="${_f(rCorner)}" ry="${_f(rCorner)}" fill="$inkHex"/>',
+      );
+
+      final bInX = cx + sign * 0.19 * hw;
+      final bInY = cy - 0.72 * hh;
+      final bCtrlX = cx + sign * 0.36 * hw;
+      final bCtrlY = cy - 0.76 * hh;
+      final bOutX = cx + sign * 0.49 * hw;
+      final bOutY = cy - 0.56 * hh;
+      final browD = 'M${_f(bInX)} ${_f(bInY)}'
+          'Q${_f(bCtrlX)} ${_f(bCtrlY)} ${_f(bOutX)} ${_f(bOutY)}';
+      buf.write(
+        '<path d="$browD" fill="none" stroke="$inkHex" '
+        'stroke-width="${_f(browSw)}" stroke-linecap="round"/>',
+      );
+    }
+  }
+
+  static void _appendBaymaxEyesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final eyeX = 0.54 * hw;
+    final eyeY = cy + 0.08 * hh;
+    final rx = 0.30 * hh;
+    final ry = 0.27 * hh;
+    final barY = cy + 0.10 * hh;
+    final barSw = 0.058 * hh;
+
+    buf
+      ..write(
+        '<ellipse cx="${_f(cx - eyeX)}" cy="${_f(eyeY)}" '
+        'rx="${_f(rx)}" ry="${_f(ry)}" fill="$inkHex"/>',
+      )
+      ..write(
+        '<ellipse cx="${_f(cx + eyeX)}" cy="${_f(eyeY)}" '
+        'rx="${_f(rx)}" ry="${_f(ry)}" fill="$inkHex"/>',
+      )
+      ..write(
+        '<line x1="${_f(cx - eyeX)}" y1="${_f(barY)}" '
+        'x2="${_f(cx + eyeX)}" y2="${_f(barY)}" '
+        'stroke="$inkHex" stroke-width="${_f(barSw)}" stroke-linecap="round"/>',
+      );
+  }
+
+  static void _appendSunglassesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final lensOffset = 0.38 * hw;
+    final rw = 0.57 * hw;
+    final rh = 0.94 * hh;
+    final rCorner = 0.14 * hh;
+    final lensCy = cy + 0.02 * hh;
+    final ry = lensCy - rh * 0.5;
+    final bridgeY = cy - 0.30 * hh;
+    final bridgeSw = 0.125 * hh;
+
+    // Nose bridge connecting only between the two square lenses (no side arms)
+    buf.write(
+      '<line x1="${_f(cx - 0.15 * hw)}" y1="${_f(bridgeY)}" '
+      'x2="${_f(cx + 0.15 * hw)}" y2="${_f(bridgeY)}" '
+      'stroke="$inkHex" stroke-width="${_f(bridgeSw)}" stroke-linecap="round"/>',
+    );
+
+    for (final sign in const [-1.0, 1.0]) {
+      final lx = cx + sign * lensOffset;
+      final rx = lx - rw * 0.5;
+      buf
+        ..write(
+          '<rect x="${_f(rx)}" y="${_f(ry)}" '
+          'width="${_f(rw)}" height="${_f(rh)}" '
+          'rx="${_f(rCorner)}" ry="${_f(rCorner)}" fill="$inkHex"/>',
+        )
+        ..write(
+          '<line x1="${_f(lx - 0.135 * hw)}" y1="${_f(lensCy + 0.21 * hh)}" '
+          'x2="${_f(lx + 0.035 * hw)}" y2="${_f(lensCy - 0.20 * hh)}" '
+          'stroke="$capsuleFillHex" stroke-width="${_f(0.078 * hh)}" stroke-linecap="round"/>',
+        )
+        ..write(
+          '<line x1="${_f(lx - 0.005 * hw)}" y1="${_f(lensCy + 0.21 * hh)}" '
+          'x2="${_f(lx + 0.135 * hw)}" y2="${_f(lensCy - 0.14 * hh)}" '
+          'stroke="$capsuleFillHex" stroke-width="${_f(0.038 * hh)}" stroke-linecap="round"/>',
+        );
+    }
+  }
+
+  static void _appendHappyArchEyesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final eyeOffset = 0.42 * hw;
+    final halfSpan = 0.275 * hw;
+    final baseY = cy + 0.04 * hh;
+    final ctrlY = cy - 0.46 * hh;
+    final sw = 0.168 * hh;
+
+    for (final sign in const [-1.0, 1.0]) {
+      final ex = cx + sign * eyeOffset;
+      final d = 'M${_f(ex - halfSpan)} ${_f(baseY)}'
+          'Q${_f(ex)} ${_f(ctrlY)} ${_f(ex + halfSpan)} ${_f(baseY)}';
+      buf.write(
+        '<path d="$d" fill="none" stroke="$inkHex" '
+        'stroke-width="${_f(sw)}" stroke-linecap="round"/>',
+      );
+    }
+  }
+
+  static void _appendHeartEyesSvg(
+    StringBuffer buf,
+    double cx,
+    double cy,
+    double hw,
+    double hh,
+  ) {
+    final eyeOffset = 0.44 * hw;
+    final heartSize = 0.54 * hh;
+    final ey = cy - 0.05 * hh;
+
+    for (final sign in const [-1.0, 1.0]) {
+      final ex = cx + sign * eyeOffset;
+      buf.write('<path d="${_heartSvgD(Offset(ex, ey), heartSize)}" fill="$inkHex"/>');
+    }
+  }
+
+  static double _sampleTimeline(
+    double sec,
+    List<(double, double)> stops,
+  ) {
+    for (var i = 0; i < stops.length - 1; i++) {
+      final (t0, v0) = stops[i];
+      final (t1, v1) = stops[i + 1];
+      if (sec >= t0 && sec <= t1) {
+        final span = t1 - t0;
+        final u = span > 0 ? ((sec - t0) / span) : 1.0;
+        return v0 + (v1 - v0) * _easeOutQuint(u);
+      }
+    }
+    return 0.0;
+  }
+
+  /// Bloub's deterministic rest & emotion choreography over 12.0s.
+  static _BloubFrameSample _sampleBloubCycle(
+    double effectPhase,
+    BloubPose pose,
+    double blinkFactor,
+  ) {
+    final sec = (effectPhase.clamp(0.0, 1.0)) * 12.0;
+
+    const lookThetaStops = [
+      (0.0, 0.0),
+      (1.4, 0.0),
+      (1.9, -0.22),
+      (3.7, -0.22),
+      (4.25, 0.24),
+      (6.4, 0.24),
+      (6.95, 0.0),
+      (8.5, 0.0),
+      (9.05, -0.15),
+      (10.7, -0.15),
+      (11.35, 0.0),
+      (12.0, 0.0),
+    ];
+    const lookPhiStops = [
+      (0.0, 0.0),
+      (1.4, 0.0),
+      (1.9, -0.04),
+      (3.7, -0.04),
+      (4.25, -0.07),
+      (6.4, -0.07),
+      (6.95, 0.03),
+      (8.5, 0.03),
+      (9.05, 0.06),
+      (10.7, 0.06),
+      (11.35, 0.0),
+      (12.0, 0.0),
+    ];
+
+    final stdTheta = _sampleTimeline(sec, lookThetaStops);
+    final stdPhi = _sampleTimeline(sec, lookPhiStops);
+
+    // Mood 0: Smooth Bloub weary head-shake + heavy exhausted sigh slump
+    const wearyThetaStops = [
+      (0.0, 0.0),
+      (1.2, 0.0),
+      (1.85, -0.13),
+      (2.45, 0.13),
+      (3.15, -0.09),
+      (3.85, 0.0),
+      (12.0, 0.0),
+    ];
+    const wearyPhiStops = [
+      (0.0, 0.0),
+      (1.2, 0.0),
+      (2.5, 0.02),
+      (3.85, 0.04),
+      (5.8, 0.04),
+      (6.7, 0.075),
+      (7.6, 0.075),
+      (8.5, 0.0),
+      (12.0, 0.0),
+    ];
+    const wearySqueezeStops = [
+      (0.0, 1.0),
+      (6.4, 1.0),
+      (6.85, 0.80),
+      (7.55, 0.82),
+      (8.25, 1.0),
+      (12.0, 1.0),
+    ];
+
+    final wearyTheta = _sampleTimeline(sec, wearyThetaStops);
+    final wearyPhi = _sampleTimeline(sec, wearyPhiStops);
+    final wearySqueeze = _sampleTimeline(sec, wearySqueezeStops);
+
+    final gazeScaleX = pose.angrySimmerWeight * 0.90 +
+        pose.worriedWeight * 1.0 +
+        pose.baymaxWeight * 0.82 +
+        pose.happyArchWeight * 0.88 +
+        pose.sunglassesWeight * 0.92 +
+        pose.loveHeartWeight * 0.85;
+    final gazeScaleY = pose.angrySimmerWeight * 0.50 +
+        pose.worriedWeight * 1.1 +
+        pose.baymaxWeight * 0.55 +
+        pose.happyArchWeight * 0.8 +
+        pose.sunglassesWeight * 0.78 +
+        pose.loveHeartWeight * 0.85;
+
+    final theta = stdTheta * gazeScaleX +
+        wearyTheta * pose.crossDistressWeight +
+        pose.morphTheta;
+    final phi = stdPhi * gazeScaleY +
+        wearyPhi * pose.crossDistressWeight +
+        pose.morphPhi;
+
+    final angle = effectPhase * tau;
+    final breathWave = math.sin(angle * 4.0);
+    final angerStareHold =
+        pose.angrySimmerWeight * 0.005 * math.sin(angle * 12.0) * stdTheta.abs();
+
+    final beatT = (effectPhase * 8.0) % 1.0;
+    double beatOffset = 0.0;
+    if (beatT < 0.16) {
+      beatOffset = 0.11 * math.sin((beatT / 0.16) * math.pi);
+    } else if (beatT >= 0.22 && beatT < 0.36) {
+      beatOffset = 0.075 * math.sin(((beatT - 0.22) / 0.14) * math.pi);
+    }
+    final heartBeatScale = 1.0 + beatOffset * pose.loveHeartWeight;
+
+    // Area-conserving organic capsule breathing (note: body does NOT squash-jump on switch)
+    final blinkSquash = (1.0 - blinkFactor) * 0.025 * pose.blinkWeight;
+    final wearySquash = (1.0 - wearySqueeze) * 0.032 * pose.crossDistressWeight;
+    final joyWave = _easeOutQuint(math.sin(angle * 4.0).abs());
+    final joyBounce = (pose.happyArchWeight * 0.022 +
+            pose.loveHeartWeight * 0.030) *
+        joyWave;
+    final breathAmp =
+        0.011 + 0.006 * pose.happyArchWeight + 0.008 * pose.crossDistressWeight;
+
+    final bodyScaleX = 1.0 -
+        breathAmp * breathWave * 0.65 +
+        blinkSquash +
+        wearySquash;
+    final bodyScaleY = 1.0 +
+        breathAmp * breathWave -
+        blinkSquash * 1.15 -
+        wearySquash * 1.15;
+
+    final bodyShiftX = math.sin(theta) * 0.022 + angerStareHold;
+    final bodyShiftY = math.sin(phi) * 0.020 - joyBounce;
+    final bodyRollDeg = theta * 8.5 +
+        (pose.happyArchWeight * 1.8 + pose.loveHeartWeight * 2.4) *
+            math.sin(angle * 2.0) +
+        wearyTheta * 18.0 * pose.crossDistressWeight;
+
+    final crossOpen = 1.0 - (1.0 - wearySqueeze) * pose.crossDistressWeight;
+
+    return _BloubFrameSample(
+      theta: theta,
+      phi: phi,
+      blinkOpen:
+          (blinkFactor * crossOpen * pose.morphEyeOpen).clamp(0.08, 1.12),
+      bodyScaleX: bodyScaleX,
+      bodyScaleY: bodyScaleY,
+      bodyShiftX: bodyShiftX,
+      bodyShiftY: bodyShiftY,
+      bodyRollDeg: bodyRollDeg,
+      heartBeatScale: heartBeatScale,
+      eyeMoodPhase: angle,
+    );
+  }
+
+  /// Projects a spherical gaze & base eye longitude `(baseLon)` onto Bloub's
+  /// tangent frame on a unit sphere (`radius = 1`), yielding bounded visor
+  /// displacement `(dx, dy)`, foreshortened width, and perspective depth scale.
+  static ({double dx, double dy, double widthScale, double depthScale})
+      _projectSphereEye({
+    required double baseLon,
+    required double baseLat,
+    required double theta,
+    required double phi,
+    required double hw,
+    required double hh,
+  }) {
+    final lon = baseLon + theta;
+    final lat = baseLat + phi;
+    final sx = math.sin(lon) * math.cos(lat);
+    final sy = math.sin(lat);
+    final sz = math.cos(lon) * math.cos(lat);
+
+    final widthScale = math.cos(lon).clamp(0.64, 1.0);
+    final depthScale = (0.88 + 0.12 * sz).clamp(0.84, 1.04);
+
+    final baseSin = math.sin(baseLon) * math.cos(baseLat);
+    final dx = ((sx - baseSin) * 0.62 * hw).clamp(-0.14 * hw, 0.14 * hw);
+    final dy = (sy * 0.85 * hh).clamp(-0.10 * hh, 0.10 * hh);
+
+    return (
+      dx: dx,
+      dy: dy,
+      widthScale: widthScale,
+      depthScale: depthScale,
+    );
+  }
+
+  /// Paints the minimalist pill-capsule emote onto [canvas] inside [size].
   static void paint(
     Canvas canvas,
     Size size, {
     required BloubPose pose,
-    Color fillColor = bodyColor,
+    Color? fillColor,
     double blinkFactor = 1.0,
     double dOffsetX = 0.0,
     double dOffsetY = 0.0,
@@ -883,389 +1155,274 @@ class BloubGeometry {
     double breathScale = 1.0,
     double effectPhase = 0.0,
   }) {
-    final center = Offset(size.width * 0.5, size.height * 0.5);
-    final r =
-        math.min(size.width, size.height) * (svgRadius / svgViewBoxSize) * breathScale;
+    final side = math.min(size.width, size.height);
+    if (side <= 0) return;
 
-    final circlePath = ui.Path()
-      ..addOval(Rect.fromCircle(center: center, radius: r));
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.5;
+    final capW = side * capsuleWidthRatio;
+    final capH = side * capsuleHeightRatio;
+    final hw = capW * 0.5;
+    final hh = capH * 0.5;
+    final borderW = capH * capsuleBorderHeightRatio;
 
-    canvas.drawPath(
-      circlePath,
-      Paint()
-        ..style = PaintingStyle.fill
-        ..color = fillColor,
-    );
+    final bodyPaintColor = fillColor ?? capsuleFillColor;
+    const strokePaintColor = inkColor;
+
+    final sample = _sampleBloubCycle(effectPhase, pose, blinkFactor);
 
     canvas.save();
-    canvas.clipPath(circlePath);
-
-    final layout = _computeLayout(
-      center,
-      r,
-      pose,
-      dOffsetX: dOffsetX,
-      dOffsetY: dOffsetY,
-      dRollDeg: dRollDeg,
+    canvas.translate(
+      cx + (dOffsetX + sample.bodyShiftX) * side,
+      cy + (dOffsetY + sample.bodyShiftY) * side,
+    );
+    final totalRoll = dRollDeg + sample.bodyRollDeg;
+    if (totalRoll.abs() > 0.01) {
+      canvas.rotate(_deg(totalRoll));
+    }
+    canvas.scale(
+      breathScale * sample.bodyScaleX,
+      breathScale * sample.bodyScaleY,
     );
 
-    final isColoredBody = fillColor != bodyColor;
-    final isVeryLightBody = fillColor.computeLuminance() > 0.62;
-    final effFeatureColor =
-        isVeryLightBody ? const Color(0xFF111827) : featureColor;
-    final effCreaseColor = isColoredBody ? const Color(0xFF9F1239) : bodyColor;
+    final capsuleRect = Rect.fromCenter(
+      center: Offset.zero,
+      width: capW,
+      height: capH,
+    );
+    final capsuleRRect =
+        RRect.fromRectAndRadius(capsuleRect, Radius.circular(hh));
 
-    // Warm cheeks (on colored bodies, preserve clean hue for subtle blush & vivid coral on joyful moods)
-    final Color cheekColor;
-    if (isColoredBody) {
-      final hsl = HSLColor.fromColor(fillColor);
-      final sameHueBlush = hsl
-          .withLightness((hsl.lightness - 0.11).clamp(0.14, 0.85))
-          .withSaturation((hsl.saturation + 0.08).clamp(0.0, 1.0))
-          .toColor();
-      cheekColor = pose.cheekIntensity > 0.5
-          ? Color.lerp(sameHueBlush, const Color(0xFFFF5E7E), 0.75)!
-          : sameHueBlush;
-    } else {
-      cheekColor =
-          Color.lerp(subtleCheekColor, warmCheekColor, pose.cheekIntensity)!;
-    }
-    final cheekPaint = Paint()
-      ..style = PaintingStyle.fill
-      ..color = cheekColor;
-    for (final cPos in [layout.leftCheek, layout.rightCheek]) {
-      canvas.drawOval(
-        Rect.fromCenter(center: cPos, width: 0.224 * r, height: 0.176 * r),
-        cheekPaint,
-      );
-    }
-
-    // 0: Flowing blue tear streams with cascading highlights & tear droplets
-    if (pose.tearOpacity > 0.01) {
-      final tearsCloseToBody =
-          isColoredBody && _needsContrastShift(fillColor, blueAccentColor);
-      final tearBase =
-          tearsCloseToBody ? const Color(0xFFE0F2FE) : blueAccentColor;
-      final tearStripe =
-          tearsCloseToBody ? const Color(0xFFFFFFFF) : blueHighlightColor;
-      final tearCycle = (effectPhase * 8.0) % 1.0;
-      final ripple = 1.0 + 0.035 * math.sin(effectPhase * tau * 12.0);
-      final tearW = 0.205 * r * ripple;
-      final tearPaint = Paint()
-        ..color = tearBase.withValues(alpha: pose.tearOpacity);
-      for (final eyePos in [layout.leftEye, layout.rightEye]) {
-        final tearTop = eyePos.dy - 0.015 * r;
-        canvas.drawRect(
-          Rect.fromLTWH(eyePos.dx - tearW * 0.5, tearTop, tearW, r * 1.35),
-          tearPaint,
-        );
-
-        // Subtle continuous base highlight stripe
-        final hiLeft = eyePos.dx - 0.062 * r;
-        canvas.drawRect(
-          Rect.fromLTWH(hiLeft, eyePos.dy + 0.005 * r, 0.056 * r, r * 1.25),
-          Paint()
-            ..color = tearStripe.withValues(alpha: 0.45 * pose.tearOpacity),
-        );
-
-        // Two staggered smoothly-looping falling shimmer ribbons (no snap at loop wrap)
-        for (var i = 0; i < 2; i++) {
-          final flowT = (tearCycle + i * 0.5) % 1.0;
-          final fade = math.sin(flowT * math.pi);
-          final dropY = eyePos.dy + (flowT * 1.08 - 0.14) * r;
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromLTWH(hiLeft, dropY, 0.058 * r, 0.40 * r),
-              Radius.circular(0.029 * r),
-            ),
-            Paint()
-              ..color = const Color(0xFFD6E9FF)
-                  .withValues(alpha: 0.88 * fade * pose.tearOpacity),
-          );
-
-          // Tiny falling droplet glint on the outer half of the waterfall
-          final beadY = eyePos.dy + ((flowT + 0.25) % 1.0) * 1.02 * r;
-          final beadFade = math.sin(((flowT + 0.25) % 1.0) * math.pi);
-          canvas.drawOval(
-            Rect.fromCenter(
-              center: Offset(eyePos.dx + 0.042 * r, beadY),
-              width: 0.036 * r,
-              height: 0.075 * r,
-            ),
-            Paint()
-              ..color = const Color(0xFFEFF6FF)
-                  .withValues(alpha: 0.72 * beadFade * pose.tearOpacity),
-          );
-        }
-      }
-    }
-
-    // 5: Sunglasses bridge + temple arm
-    if (pose.glassesOpacity > 0.01) {
-      final gm = _glassesMetrics(layout);
-      final framePaint = Paint()
+    canvas.drawRRect(
+      capsuleRRect,
+      Paint()
+        ..color = bodyPaintColor
+        ..style = PaintingStyle.fill
+        ..isAntiAlias = true,
+    );
+    canvas.drawRRect(
+      capsuleRRect,
+      Paint()
+        ..color = strokePaintColor
         ..style = PaintingStyle.stroke
-        ..color = effFeatureColor.withValues(alpha: pose.glassesOpacity)
-        ..strokeWidth = 0.038 * r
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(gm.templeStart, gm.templeEnd, framePaint);
-      canvas.drawLine(gm.bridgeStart, gm.bridgeEnd, framePaint);
-    }
+        ..strokeWidth = borderW
+        ..isAntiAlias = true,
+    );
 
-    // 6: Coral-pink tongue sweeping playfully along the smile curve
-    if (pose.tongueOpacity > 0.01) {
-      final lickCycle = (effectPhase * 6.0) % 1.0;
-      final sweep = 0.5 - 0.5 * math.cos(lickCycle * tau);
-      final u = ui.lerpDouble(0.45, 0.66, sweep)!;
-      final stretch = 0.88 + 0.20 * math.sin(lickCycle * math.pi);
-      final wiggle = 8.0 - 14.0 * sweep;
-      final t = _tongueMetrics(
-        layout.mouth,
-        pose.mouth,
-        r,
-        layout.rollDeg,
-        u: u,
-        stretchScale: stretch,
-        angleWiggleDeg: wiggle,
-      );
-      canvas.save();
-      canvas.translate(t.anchor.dx, t.anchor.dy);
-      canvas.rotate(_deg(t.angleDeg));
-      canvas.drawPath(
-        _tonguePath(t),
-        Paint()..color = tongueColor.withValues(alpha: pose.tongueOpacity),
-      );
-      canvas.drawLine(
-        Offset(0.0, -t.topH * 0.56),
-        Offset(0.0, -0.012 * r),
-        Paint()
-          ..color = effCreaseColor.withValues(alpha: pose.tongueOpacity)
-          ..strokeWidth = 0.022 * r
-          ..strokeCap = StrokeCap.round,
-      );
-      canvas.restore();
-    }
-
-    // Only blink when pose eyes are naturally open (blinkAmount > 0), keeping
-    // closed/squinted/crying/sunglasses expressions clean and steady.
-    final eyeBlink = ui.lerpDouble(1.0, blinkFactor, pose.blinkAmount)!;
-
-    // Gentle sleepy exhale dilation for `o` mouth; subtle blow pucker for sigh mouth.
-    final sleepCycle = (effectPhase * 5.0) % 1.0;
-    final sleepMouthPulse = 1.0 + 0.13 * math.sin(sleepCycle * tau) * pose.sleepZOpacity;
-
-    final sighCycle = (effectPhase * 5.0) % 1.0;
-    final blowPeak = sighCycle >= 0.16 && sighCycle <= 0.56
-        ? math.sin(((sighCycle - 0.16) / 0.40) * math.pi)
-        : 0.0;
-    final sighMouthThicknessScale = 1.0 + 0.22 * blowPeak * pose.sighOpacity;
-    final sighMouthSpanScale = 1.0 - 0.24 * blowPeak * pose.sighOpacity;
-
-    // Crisp eyes & mouth
-    for (final (origin, rawSpec, blink, isMouth) in [
-      (layout.leftEye, pose.leftEye, eyeBlink, false),
-      (layout.rightEye, pose.rightEye, eyeBlink, false),
-      (layout.mouth, pose.mouth, 1.0, true),
-    ]) {
-      final spec = isMouth
-          ? BloubStrokeSpec(
-              halfSpan: rawSpec.halfSpan * sighMouthSpanScale,
-              thickness: rawSpec.thickness * sleepMouthPulse * sighMouthThicknessScale,
-              arch: rawSpec.arch,
-              drop: rawSpec.drop,
-              tiltDeg: rawSpec.tiltDeg,
-              open: rawSpec.open,
-              chevron: rawSpec.chevron,
-            )
-          : rawSpec;
-      final span = spec.halfSpan * r;
-      if (span < 0.5) {
-        final d = spec.thickness * r;
-        final effBlink = math.min(blink, spec.open).clamp(0.0, 1.0);
-        final vScale = 0.12 + 0.88 * effBlink;
-        final wScale = 1.0 + 0.14 * (1.0 - effBlink);
-        final dropShift = 0.022 * r * (1.0 - effBlink);
-        canvas.save();
-        canvas.translate(origin.dx, origin.dy + dropShift);
-        canvas.rotate(_deg(spec.tiltDeg + layout.rollDeg));
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset.zero,
-            width: d * wScale,
-            height: d * vScale,
-          ),
-          Paint()
-            ..style = PaintingStyle.fill
-            ..color = effFeatureColor,
-        );
-        canvas.restore();
-      } else {
-        final path = _buildCurvePath(
-          origin,
-          spec,
-          r,
-          blinkFactor: blink,
-          headRollDeg: layout.rollDeg,
-        );
-        canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..color = effFeatureColor
-            ..strokeWidth = spec.thickness * r
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
-      }
-    }
-
-    // 5: Sleek diagonal lens sheen glinting across the white sunglasses
-    if (pose.glassesOpacity > 0.01) {
-      final shineCycle = (effectPhase * 6.0) % 1.0;
-      if (shineCycle >= 0.04 && shineCycle <= 0.44) {
-        final sweep = (shineCycle - 0.04) / 0.40;
-        final lensClip = ui.Path()
-          ..addOval(Rect.fromCircle(
-            center: layout.leftEye,
-            radius: pose.leftEye.thickness * r * 0.5,
-          ))
-          ..addOval(Rect.fromCircle(
-            center: layout.rightEye,
-            radius: pose.rightEye.thickness * r * 0.5,
-          ));
-        final sweepX = ui.lerpDouble(-0.55 * r, 0.55 * r, sweep)!;
-        canvas.save();
-        canvas.clipPath(lensClip);
-        canvas.translate(layout.faceCenter.dx + sweepX, layout.faceCenter.dy - 0.06 * r);
-        canvas.rotate(_deg(24.0 + layout.rollDeg));
-        canvas.drawRect(
-          Rect.fromCenter(center: Offset.zero, width: 0.10 * r, height: 0.50 * r),
-          Paint()
-            ..color = const Color(0xFF93C5FD)
-                .withValues(alpha: 0.55 * pose.glassesOpacity),
-        );
-        canvas.restore();
-      }
-    }
-
-    // 1: Expressive blow/sigh puff dot + expanding drifting cloud
-    if (pose.sighOpacity > 0.01) {
-      final sigh = _sighMetrics(
-        layout.mouth,
-        r,
-        layout.rollDeg,
-        animate: true,
-        phase: effectPhase,
-      );
-      if (sigh.alpha > 0.01) {
-        final baseSigh = isVeryLightBody
-            ? const Color(0xFF475569)
-            : (isColoredBody ? const Color(0xFFF1F5F9) : sighColor);
-        final sighPaint = Paint()
-          ..color = baseSigh.withValues(alpha: 0.92 * sigh.alpha * pose.sighOpacity);
-        canvas.drawCircle(sigh.smallDot, sigh.smallR, sighPaint);
-        for (final (c, rad) in sigh.cloudLobes) {
-          canvas.drawCircle(c, rad, sighPaint);
-        }
-      }
-    }
-
-    // 2: Staggered floating rising blue/contrast Zzz
-    if (pose.sleepZOpacity > 0.01) {
-      final zCloseToBody =
-          isColoredBody && _needsContrastShift(fillColor, blueAccentColor);
-      final effZColor = zCloseToBody ? const Color(0xFFFFFFFF) : blueAccentColor;
-      for (var i = 0; i < 2; i++) {
-        final u = (sleepCycle + i * 0.5) % 1.0;
-        final fadeIn = (u / 0.18).clamp(0.0, 1.0);
-        final fadeOut = u > 0.62 ? (1.0 - (u - 0.62) / 0.38).clamp(0.0, 1.0) : 1.0;
-        final zAlpha = fadeIn * fadeOut * pose.sleepZOpacity * (i == 0 ? 1.0 : 0.72);
-        if (zAlpha <= 0.01) continue;
-
-        final baseScale = i == 0 ? 1.0 : 0.72;
-        final zScale = baseScale * (0.64 + 0.48 * (1.0 - (1.0 - u) * (1.0 - u)));
-        final dx = (-0.08 + 0.18 * u + 0.028 * math.sin(u * tau)) * r;
-        final dy = (0.10 - 0.28 * u) * r;
-        final zTilt = -8.0 + 12.0 * math.sin(u * math.pi);
-
-        final zPts = _sleepZPoints(
-          layout,
-          offsetX: dx,
-          offsetY: dy,
-          scale: zScale,
-          tiltOffsetDeg: zTilt,
-        );
-        final zPath = ui.Path()
-          ..moveTo(zPts[0].dx, zPts[0].dy)
-          ..lineTo(zPts[1].dx, zPts[1].dy)
-          ..lineTo(zPts[2].dx, zPts[2].dy)
-          ..lineTo(zPts[3].dx, zPts[3].dy);
-        canvas.drawPath(
-          zPath,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..color = effZColor.withValues(alpha: zAlpha)
-            ..strokeWidth = 0.044 * r * zScale
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
-      }
-    }
-
-    // 5: Dynamic shine twinkle on the golden 4-point sparkle star
-    if (pose.sparkleOpacity > 0.01) {
-      final starCloseToBody =
-          isColoredBody && _needsContrastShift(fillColor, sparkleColor);
-      final effSparkle =
-          starCloseToBody ? const Color(0xFFFFFFFF) : sparkleColor;
-      final shineCycle = (effectPhase * 6.0) % 1.0;
-      final glintWave = shineCycle >= 0.28 && shineCycle <= 0.80
-          ? math.sin(((shineCycle - 0.28) / 0.52) * math.pi)
-          : 0.0;
-      final pulse = 0.74 + 0.16 * math.sin(effectPhase * tau * 3.0) + 0.42 * glintWave;
-      final spinDeg = 18.0 * glintWave - 8.0 * math.cos(effectPhase * tau * 3.0);
-      final gm = _glassesMetrics(layout);
-      canvas.drawPath(
-        _sparklePath(gm.sparkleCenter, 0.132 * r * pulse, angleDeg: spinDeg),
-        Paint()
-          ..color = effSparkle
-              .withValues(alpha: (0.78 + 0.22 * glintWave) * pose.sparkleOpacity),
-      );
-      if (glintWave > 0.05) {
-        canvas.drawPath(
-          _sparklePath(
-            gm.sparkleCenter + _rotatePoint(Offset(0.11 * r, 0.11 * r), layout.rollDeg),
-            0.055 * r * glintWave,
-            angleDeg: -spinDeg,
-          ),
-          Paint()
-            ..color = const Color(0xFFFEF08A)
-                .withValues(alpha: 0.85 * glintWave * pose.sparkleOpacity),
-        );
-      }
-    }
+    _paintContourMorphedFace(
+      canvas,
+      hw,
+      hh,
+      pose: pose,
+      sample: sample,
+      ink: strokePaintColor,
+      gleamColor: bodyPaintColor,
+      blinkFactor: blinkFactor,
+    );
 
     canvas.restore();
   }
+
+  /// Renders both eyes using uniform 64-point contour interpolation paired
+  /// with 3D spherical projection and smoothly fading/sizing overlays.
+  static void _paintContourMorphedFace(
+    Canvas canvas,
+    double hw,
+    double hh, {
+    required BloubPose pose,
+    required _BloubFrameSample sample,
+    required Color ink,
+    required Color gleamColor,
+    required double blinkFactor,
+  }) {
+    final projL = _projectSphereEye(
+      baseLon: -pose.eyeCenterX.clamp(0.32, 0.46),
+      baseLat: 0.0,
+      theta: sample.theta,
+      phi: sample.phi,
+      hw: hw,
+      hh: hh,
+    );
+    final projR = _projectSphereEye(
+      baseLon: pose.eyeCenterX.clamp(0.32, 0.46),
+      baseLat: 0.0,
+      theta: sample.theta,
+      phi: sample.phi,
+      hw: hw,
+      hh: hh,
+    );
+
+    // Effective vertical blink compression blends naturally by blinkWeight + morphEyeOpen
+    final activeBlink = (1.0 - (1.0 - blinkFactor) * pose.blinkWeight) *
+        pose.morphEyeOpen;
+    final effBlink = (activeBlink *
+            (1.0 - (1.0 - sample.blinkOpen) * pose.crossDistressWeight * 0.4))
+        .clamp(0.10, 1.12);
+    final openWidthComp = 1.0 + 0.06 * (1.0 - effBlink.clamp(0.10, 1.0));
+
+    final lx = -pose.eyeCenterX * hw + projL.dx;
+    final ly = pose.eyeCenterY * hh + projL.dy;
+    final rx = pose.eyeCenterX * hw + projR.dx;
+    final ry = pose.eyeCenterY * hh + projR.dy;
+
+    final beatScale = pose.loveHeartWeight > 0.001
+        ? lerpDouble(1.0, sample.heartBeatScale, pose.loveHeartWeight)!
+        : 1.0;
+
+    final fillPaint = Paint()
+      ..color = ink
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = true;
+
+    // 1. Connecting bridge behind/between eyes (Baymax & Glasses)
+    if (pose.bridgeOpacity > 0.01 && pose.bridgeWidthRatio > 0.01) {
+      final midY = ((ly + ry) * 0.5) - pose.eyeCenterY * hh + pose.bridgeOffsetY * hh;
+      final halfBridgeSpan =
+          pose.bridgeWidthRatio * hw * ((projL.widthScale + projR.widthScale) * 0.5);
+      final bridgeCenterX = (lx + rx) * 0.5;
+      final bridgePaint = Paint()
+        ..color = ink.withValues(alpha: (ink.a * pose.bridgeOpacity).clamp(0.0, 1.0))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = pose.bridgeStrokeH * hh
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true;
+      canvas.drawLine(
+        Offset(bridgeCenterX - halfBridgeSpan, midY),
+        Offset(bridgeCenterX + halfBridgeSpan, midY),
+        bridgePaint,
+      );
+    }
+
+    // 2. Left & right morphed 64-point contours
+    void drawEye(
+      List<Offset> pts,
+      double cxEye,
+      double cyEye,
+      ({double dx, double dy, double widthScale, double depthScale}) proj,
+    ) {
+      final sx = proj.widthScale * proj.depthScale * openWidthComp * beatScale * hw;
+      final sy = proj.depthScale * effBlink * beatScale * hh;
+      final path = Path()
+        ..moveTo(cxEye + pts[0].dx * sx, cyEye + pts[0].dy * sy);
+      for (var i = 1; i < pts.length; i++) {
+        path.lineTo(cxEye + pts[i].dx * sx, cyEye + pts[i].dy * sy);
+      }
+      path.close();
+      canvas.drawPath(path, fillPaint);
+    }
+
+    drawEye(pose.leftEyeContour, lx, ly, projL);
+    drawEye(pose.rightEyeContour, rx, ry, projR);
+
+    // 3. Worried curved brows (fade/glide smoothly on transition)
+    if (pose.browOpacity > 0.01) {
+      final browShift = 0.04 * hh * math.sin(sample.eyeMoodPhase * 4.0);
+      final browPaint = Paint()
+        ..color = ink.withValues(alpha: (ink.a * pose.browOpacity).clamp(0.0, 1.0))
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.098 * hh
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true;
+
+      for (final sign in const [-1.0, 1.0]) {
+        final proj = sign < 0 ? projL : projR;
+        final bxShift = proj.dx;
+        final byShift =
+            (proj.dy * 0.45 + browShift).clamp(-0.08 * hh, 0.10 * hh);
+        final browPath = Path()
+          ..moveTo(sign * 0.19 * hw + bxShift * 0.8, -0.72 * hh + byShift)
+          ..quadraticBezierTo(
+            sign * 0.36 * hw + bxShift * 0.9,
+            -0.76 * hh + byShift * 0.8,
+            sign * 0.49 * hw + bxShift,
+            -0.56 * hh + byShift * 0.7,
+          );
+        canvas.drawPath(browPath, browPaint);
+      }
+    }
+
+    // 4. Glossy diagonal cooling-glass gleams (fade smoothly on switch)
+    final gleamFade =
+        (pose.gleamOpacity * ((pose.gleamOpacity - 0.12) / 0.88)).clamp(0.0, 1.0);
+    if (gleamFade > 0.01) {
+      final gAlpha = (gleamColor.a * gleamFade).clamp(0.0, 1.0);
+      final gleamScaleY =
+          (0.45 + 0.55 * pose.gleamOpacity) * effBlink.clamp(0.45, 1.0);
+      final shineWide = Paint()
+        ..color = gleamColor.withValues(alpha: gAlpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.078 * hh
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true;
+      final shineThin = Paint()
+        ..color = gleamColor.withValues(alpha: gAlpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.038 * hh
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true;
+      final glintShift = (-sample.theta * 0.24 * hw).clamp(-0.07 * hw, 0.07 * hw);
+
+      for (final item in [
+        (lx, ly, projL),
+        (rx, ry, projR),
+      ]) {
+        final (ex, ey, proj) = item;
+        final wScale = proj.widthScale * proj.depthScale;
+        final rw = 0.57 * hw * wScale;
+        final maxDx = rw * 0.36;
+        final minX = ex - maxDx;
+        final maxX = ex + maxDx;
+        final gx = ex + glintShift * wScale;
+        canvas.drawLine(
+          Offset(
+            (gx - 0.135 * hw * wScale).clamp(minX, maxX),
+            ey + 0.21 * hh * gleamScaleY,
+          ),
+          Offset(
+            (gx + 0.035 * hw * wScale).clamp(minX, maxX),
+            ey - 0.20 * hh * gleamScaleY,
+          ),
+          shineWide,
+        );
+        canvas.drawLine(
+          Offset(
+            (gx - 0.005 * hw * wScale).clamp(minX, maxX),
+            ey + 0.21 * hh * gleamScaleY,
+          ),
+          Offset(
+            (gx + 0.135 * hw * wScale).clamp(minX, maxX),
+            ey - 0.14 * hh * gleamScaleY,
+          ),
+          shineThin,
+        );
+      }
+    }
+  }
+
+  /// Helper matching legacy hex utility signature when needed.
+  static String colorHex(Color c) => _colorToHex(c);
 }
 
-/// Animated flat black circular Bloub character that morphs smoothly across
-/// `moodProgress` (`0.0..6.0`) with subtle breathing, head drift, blinking,
-/// and live expression effects (tears, sigh cloud, floating Z, sunglasses + sparkle).
-///
-/// Automatically pauses its animation ticker whenever offscreen, scrolled out of
-/// view, covered by another route (`TickerMode`), or backgrounded.
+/// Animated minimalist pill-capsule emote widget following `jeremy-prt/bloub`'s
+/// animation principles:
+/// - Deterministic stateless rest timeline (`easeOutQuint` gaze holds + natural
+///   blinks + 3D spherical eye projection).
+/// - Smooth 64-point contour eye morphing (`easeOutQuint`) with historical pose
+///   continuity when interrupted mid-switch (`_frozenFromSnapshot`), triggered
+///   on discrete mood changes (`moodProgress.round()`).
+/// - Automatically pauses animations cleanly while parent lists scroll or when
+///   offscreen / covered (`TickerMode`) / backgrounded.
 class AnimatedBloubMood extends StatefulWidget {
   final double moodProgress;
   final double size;
-  final Color fillColor;
+  final Color? fillColor;
   final bool animate;
 
   const AnimatedBloubMood({
     super.key,
     required this.moodProgress,
     required this.size,
-    this.fillColor = BloubGeometry.bodyColor,
+    this.fillColor,
     this.animate = true,
   });
 
@@ -1274,22 +1431,49 @@ class AnimatedBloubMood extends StatefulWidget {
 }
 
 class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _lifeController;
-  final List<ScrollPosition> _scrollPositions = [];
+  late final AnimationController _switchController;
+  late final Listenable _mergedAnimation;
+  final List<({ScrollableState scrollable, ScrollPosition position})>
+      _attachedScrollables = [];
   Animation<double>? _routeAnimation;
   bool _appResumed = true;
   bool _tickerModeEnabled = true;
+  bool _isCurrentRoute = true;
   bool _inViewport = true;
+  bool _isParentScrolling = false;
   bool _visibilityCheckScheduled = false;
+
+  late int _toIndex;
+  BloubPose? _frozenFromSnapshot;
+  BloubPose? _lastRenderedPose;
+
+  int _discreteMoodIndex(double progress) =>
+      progress.round().clamp(0, BloubGeometry.moodPoses.length - 1);
+
+  bool get _shouldAnimate =>
+      widget.animate &&
+      _appResumed &&
+      _tickerModeEnabled &&
+      _isCurrentRoute &&
+      _inViewport &&
+      !_isParentScrolling;
 
   @override
   void initState() {
     super.initState();
+    _toIndex = _discreteMoodIndex(widget.moodProgress);
     _lifeController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
     );
+    _switchController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 460),
+      value: 1.0,
+    );
+    _mergedAnimation = Listenable.merge([_lifeController, _switchController]);
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _appResumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
@@ -1303,6 +1487,7 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _tickerModeEnabled = TickerMode.valuesOf(context).enabled;
+    _isCurrentRoute = ModalRoute.isCurrentOf(context) ?? true;
     final routeAnim = ModalRoute.of(context)?.animation;
     if (routeAnim != _routeAnimation) {
       _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
@@ -1324,6 +1509,20 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
   @override
   void didUpdateWidget(covariant AnimatedBloubMood oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final nextIndex = _discreteMoodIndex(widget.moodProgress);
+    if (nextIndex != _toIndex) {
+      // Freeze the exact live 64-point pose at interruption time (bloub rule)
+      // so fast back-and-forth changes morph seamlessly with zero jumps.
+      _frozenFromSnapshot =
+          _lastRenderedPose ?? BloubGeometry.moodPoses[_toIndex];
+      _toIndex = nextIndex;
+      if (_shouldAnimate) {
+        _switchController.forward(from: 0.0);
+      } else {
+        _switchController.value = 1.0;
+        _frozenFromSnapshot = null;
+      }
+    }
     if (oldWidget.animate != widget.animate) {
       _syncTickerState();
       if (widget.animate) _scheduleVisibilityCheck();
@@ -1346,22 +1545,40 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
   }
 
   void _detachScrollListeners() {
-    for (final pos in _scrollPositions) {
-      pos.removeListener(_scheduleVisibilityCheck);
+    for (final entry in _attachedScrollables) {
+      entry.position.isScrollingNotifier.removeListener(_onScrollStateChanged);
     }
-    _scrollPositions.clear();
+    _attachedScrollables.clear();
+    _isParentScrolling = false;
   }
 
   void _attachScrollListeners() {
     _detachScrollListeners();
     context.visitAncestorElements((element) {
       if (element is StatefulElement && element.state is ScrollableState) {
-        final pos = (element.state as ScrollableState).position;
-        _scrollPositions.add(pos);
-        pos.addListener(_scheduleVisibilityCheck);
+        final scrollable = element.state as ScrollableState;
+        final pos = scrollable.position;
+        _attachedScrollables.add((scrollable: scrollable, position: pos));
+        pos.isScrollingNotifier.addListener(_onScrollStateChanged);
       }
       return true;
     });
+    _isParentScrolling = _attachedScrollables
+        .any((entry) => entry.position.isScrollingNotifier.value);
+  }
+
+  void _onScrollStateChanged() {
+    if (!mounted) return;
+    final scrolling = _attachedScrollables
+        .any((entry) => entry.position.isScrollingNotifier.value);
+    if (scrolling != _isParentScrolling) {
+      _isParentScrolling = scrolling;
+      if (scrolling) {
+        _syncTickerState();
+      } else {
+        _scheduleVisibilityCheck();
+      }
+    }
   }
 
   void _scheduleVisibilityCheck() {
@@ -1385,37 +1602,37 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
       return false;
     }
 
-    // Check against every enclosing Scrollable viewport in local viewport coords
-    // (immune to modal SlideTransition transforms moving the whole sheet offscreen at frame 0).
-    bool withinScrollables = true;
-    context.visitAncestorElements((element) {
-      if (element is StatefulElement && element.state is ScrollableState) {
-        final scrollRo = element.findRenderObject();
-        if (scrollRo is RenderBox && scrollRo.attached && scrollRo.hasSize && !scrollRo.paintBounds.isEmpty) {
-          final transform = ro.getTransformTo(scrollRo);
-          final rectInScroll =
-              MatrixUtils.transformRect(transform, ro.paintBounds);
-          if (!rectInScroll.overlaps(scrollRo.paintBounds)) {
-            withinScrollables = false;
-            return false;
-          }
+    for (final entry in _attachedScrollables) {
+      final scrollRo = entry.scrollable.context.findRenderObject();
+      if (scrollRo is RenderBox &&
+          scrollRo.attached &&
+          scrollRo.hasSize &&
+          !scrollRo.paintBounds.isEmpty) {
+        final transform = ro.getTransformTo(scrollRo);
+        final rectInScroll =
+            MatrixUtils.transformRect(transform, ro.paintBounds);
+        if (!rectInScroll.overlaps(scrollRo.paintBounds)) {
+          return false;
         }
       }
-      return true;
-    });
-    return withinScrollables;
+    }
+    return true;
   }
 
   void _syncTickerState() {
     if (!mounted) return;
-    final shouldAnimate =
-        widget.animate && _appResumed && _tickerModeEnabled && _inViewport;
-    if (shouldAnimate) {
+    if (_shouldAnimate) {
       if (!_lifeController.isAnimating) {
         _lifeController.repeat();
       }
-    } else if (_lifeController.isAnimating) {
-      _lifeController.stop(canceled: false);
+    } else {
+      if (_lifeController.isAnimating) {
+        _lifeController.stop(canceled: false);
+      }
+      if (_switchController.isAnimating) {
+        _switchController.value = 1.0;
+        _frozenFromSnapshot = null;
+      }
     }
   }
 
@@ -1424,70 +1641,77 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
     _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
     _detachScrollListeners();
     WidgetsBinding.instance.removeObserver(this);
+    _switchController.dispose();
     _lifeController.dispose();
     super.dispose();
   }
 
-  /// Smooth raised-cosine open-eye blink (quick organic close, brief touch hold, soft open).
-  double _computeBlinkFactor(double sec) {
-    const blinkStarts = [1.8, 5.6, 6.08, 9.5];
-    const blinkDur = 0.24;
+  double _computeBlinkFactor(double sec, double blinkWeight) {
+    if (blinkWeight <= 0.01) return 1.0;
+    const blinkStarts = [1.35, 5.15, 5.62, 9.55];
+    const blinkDur = 0.22;
     for (final start in blinkStarts) {
       if (sec >= start && sec <= start + blinkDur) {
         final u = (sec - start) / blinkDur;
         double closeProgress;
-        if (u < 0.42) {
-          final p = u / 0.42;
+        if (u < 0.40) {
+          final p = u / 0.40;
           closeProgress = 0.5 - 0.5 * math.cos(math.pi * p);
-        } else if (u < 0.52) {
+        } else if (u < 0.50) {
           closeProgress = 1.0;
         } else {
-          final p = (u - 0.52) / 0.48;
+          final p = (u - 0.50) / 0.50;
           closeProgress = 0.5 + 0.5 * math.cos(math.pi * p);
         }
-        return 1.0 - closeProgress;
+        return 1.0 - closeProgress * blinkWeight;
       }
     }
     return 1.0;
   }
 
+  double _easeOutQuint(double t) {
+    final inv = 1.0 - t.clamp(0.0, 1.0);
+    return 1.0 - inv * inv * inv * inv * inv;
+  }
+
+  BloubPose _buildTransitionPose() {
+    final u = _switchController.value;
+    final fromPose = _frozenFromSnapshot;
+    if (fromPose == null || u >= 0.999) {
+      _frozenFromSnapshot = null;
+      return BloubGeometry.moodPoses[_toIndex];
+    }
+
+    final eased = _easeOutQuint(u);
+    return BloubPose.interpolate(
+      fromPose,
+      BloubGeometry.moodPoses[_toIndex],
+      eased,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final targetPose = BloubGeometry.sampleMoodProgress(widget.moodProgress);
-
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _lifeController,
+        animation: _mergedAnimation,
         builder: (context, _) {
+          final pose = _buildTransitionPose();
+          _lastRenderedPose = pose;
           final phase = _lifeController.value;
           final sec = phase * 12.0;
-          final angle = phase * BloubGeometry.tau;
-
-          // Expression-tailored life motion (sobbing quiver for crying, sigh breath, sleepy rise-and-fall, cozy bounce for happy/yummy)
-          final breathAmp = 0.015 + 0.010 * targetPose.sleepZOpacity + 0.008 * targetPose.sighOpacity;
-          final breathScale = 1.0 + breathAmp * math.sin(angle * 5.0);
-          final sobEnvelope = 0.45 + 0.55 * math.sin(angle * 5.0).abs();
-          final sobTremble =
-              0.014 * math.sin(angle * 24.0) * sobEnvelope * targetPose.tearOpacity;
-          final joyFactor = (targetPose.leftEye.chevron * (1.0 - targetPose.tearOpacity))
-              .clamp(0.0, 1.0);
-          final joyBounce = 0.018 * math.sin(angle * 6.0) * joyFactor;
-
-          final dX = 0.016 * math.sin(angle * 2.0 + 0.4);
-          final dY = 0.013 * math.cos(angle * 3.0 + 1.1) + sobTremble - joyBounce;
-          final dRoll = 1.4 * math.sin(angle + 0.7) + 1.2 * math.sin(angle * 6.0) * targetPose.tongueOpacity;
-          final blink = _computeBlinkFactor(sec);
+          final blink = _computeBlinkFactor(sec, pose.blinkWeight);
 
           return CustomPaint(
             size: Size.square(widget.size),
             painter: _BloubPainter(
-              pose: targetPose,
+              pose: pose,
               fillColor: widget.fillColor,
               blinkFactor: blink,
-              dOffsetX: dX,
-              dOffsetY: dY,
-              dRollDeg: dRoll,
-              breathScale: breathScale,
+              dOffsetX: 0.0,
+              dOffsetY: 0.0,
+              dRollDeg: 0.0,
+              breathScale: 1.0,
               effectPhase: phase,
             ),
           );
@@ -1499,7 +1723,7 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
 
 class _BloubPainter extends CustomPainter {
   final BloubPose pose;
-  final Color fillColor;
+  final Color? fillColor;
   final double blinkFactor;
   final double dOffsetX;
   final double dOffsetY;
@@ -1539,17 +1763,13 @@ class _BloubPainter extends CustomPainter {
     return oldDelegate.effectPhase != effectPhase ||
         oldDelegate.blinkFactor != blinkFactor ||
         oldDelegate.fillColor != fillColor ||
-        oldDelegate.pose.blinkAmount != pose.blinkAmount ||
-        oldDelegate.pose.eyeOffsetY != pose.eyeOffsetY ||
-        oldDelegate.pose.leftEye.arch != pose.leftEye.arch ||
-        oldDelegate.pose.leftEye.chevron != pose.leftEye.chevron ||
-        oldDelegate.pose.leftEye.thickness != pose.leftEye.thickness ||
-        oldDelegate.pose.mouth.halfSpan != pose.mouth.halfSpan ||
-        oldDelegate.pose.tearOpacity != pose.tearOpacity ||
-        oldDelegate.pose.sighOpacity != pose.sighOpacity ||
-        oldDelegate.pose.sleepZOpacity != pose.sleepZOpacity ||
-        oldDelegate.pose.glassesOpacity != pose.glassesOpacity ||
-        oldDelegate.pose.sparkleOpacity != pose.sparkleOpacity ||
-        oldDelegate.pose.tongueOpacity != pose.tongueOpacity;
+        oldDelegate.pose.expressionIndex != pose.expressionIndex ||
+        oldDelegate.pose.eyeCenterX != pose.eyeCenterX ||
+        oldDelegate.pose.eyeCenterY != pose.eyeCenterY ||
+        oldDelegate.pose.morphEyeOpen != pose.morphEyeOpen ||
+        oldDelegate.pose.browOpacity != pose.browOpacity ||
+        oldDelegate.pose.bridgeOpacity != pose.bridgeOpacity ||
+        oldDelegate.pose.gleamOpacity != pose.gleamOpacity ||
+        !identical(oldDelegate.pose.leftEyeContour, pose.leftEyeContour);
   }
 }

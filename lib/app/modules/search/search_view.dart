@@ -24,6 +24,7 @@ class SearchView extends StatefulWidget {
 
 class _SearchViewState extends State<SearchView> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final HomeController _homeController = Get.find();
   List<JournalEntry> _filteredEntries = [];
   StreamSubscription? _journalSubscription;
@@ -63,6 +64,7 @@ class _SearchViewState extends State<SearchView> {
   void dispose() {
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     _journalSubscription?.cancel();
     _draftSubscription?.cancel();
     super.dispose();
@@ -217,39 +219,141 @@ class _SearchViewState extends State<SearchView> {
         surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: appThemeColors.grey1),
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(kToolbarHeight),
+          preferredSize: Size.fromHeight(56.h),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w),
-            child: TextField(
-              controller: _searchController,
-              autofocus: true,
-              style: TextStyle(
-                  color: appThemeColors.grey10,
-                  fontFamily: AppConstants.font,
-                  letterSpacing: -0.2),
-              decoration: InputDecoration(
-                hintText: AppConstants.searchJournalsHint.tr,
-                hintStyle: TextStyle(
-                    color: appThemeColors.grey3,
-                    fontFamily: AppConstants.font,
-                    letterSpacing: -0.2),
-                filled: true,
-                fillColor: appThemeColors.grey6,
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(30.r),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(30.r),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding:
-                EdgeInsets.symmetric(horizontal: 20.w, vertical: 0),
-                suffixIcon: Icon(
-                  Icons.search,
-                  color: appThemeColors.grey3,
-                ),
-              ),
+            padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 4.h),
+            child: Builder(
+              builder: (context) {
+                final textDir = Directionality.of(context);
+                final segmentBg = appThemeColors.grey6;
+                final outerRadius = Radius.circular(26.r);
+                final innerRadius = Radius.circular(8.r);
+                final inputRadius = BorderRadiusDirectional.horizontal(
+                  start: outerRadius,
+                  end: innerRadius,
+                ).resolve(textDir);
+                final segmentedButtonRadius = BorderRadiusDirectional.horizontal(
+                  start: innerRadius,
+                  end: outerRadius,
+                ).resolve(textDir);
+
+                return SizedBox(
+                  height: 52.h,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: segmentBg,
+                            borderRadius: inputRadius,
+                          ),
+                          child: TextField(
+                            controller: _searchController,
+                            focusNode: _searchFocusNode,
+                            autofocus: true,
+                            textInputAction: TextInputAction.search,
+                            cursorColor: appThemeColors.primary,
+                            style: TextStyle(
+                              color: appThemeColors.grey10,
+                              fontFamily: AppConstants.font,
+                              fontSize: 15.5.sp,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: -0.2,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: AppConstants.searchJournalsHint.tr,
+                              hintStyle: TextStyle(
+                                color: appThemeColors.grey2,
+                                fontFamily: AppConstants.font,
+                                fontSize: 15.sp,
+                                fontWeight: FontWeight.w400,
+                                letterSpacing: -0.2,
+                              ),
+                              filled: false,
+                              isDense: true,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              errorBorder: InputBorder.none,
+                              focusedErrorBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 20.w,
+                                vertical: 14.h,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 3.w),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _searchController,
+                        builder: (context, value, _) {
+                          final hasText = value.text.isNotEmpty;
+                          final buttonRadius = hasText
+                              ? BorderRadius.circular(26.h)
+                              : segmentedButtonRadius;
+
+                          return AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOutCubic,
+                            width: hasText ? 52.h : 54.w,
+                            decoration: BoxDecoration(
+                              color: segmentBg,
+                              borderRadius: buttonRadius,
+                            ),
+                            child: ClipRRect(
+                              borderRadius: buttonRadius,
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: InkWell(
+                                  borderRadius: buttonRadius,
+                                  onTap: () {
+                                    if (hasText) {
+                                      _searchController.clear();
+                                    } else {
+                                      if (!_searchFocusNode.hasFocus) {
+                                        _searchFocusNode.requestFocus();
+                                      }
+                                      SystemChannels.textInput
+                                          .invokeMethod<void>('TextInput.show');
+                                    }
+                                  },
+                                  child: Center(
+                                    child: AnimatedSwitcher(
+                                      duration:
+                                          const Duration(milliseconds: 160),
+                                      transitionBuilder: (child, animation) =>
+                                          ScaleTransition(
+                                        scale: animation,
+                                        child: FadeTransition(
+                                          opacity: animation,
+                                          child: child,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        hasText
+                                            ? Icons.close_rounded
+                                            : Icons.search_rounded,
+                                        key: ValueKey<bool>(hasText),
+                                        color: hasText
+                                            ? appThemeColors.grey10
+                                            : appThemeColors.grey2,
+                                        size: 23.sp,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
         ),
