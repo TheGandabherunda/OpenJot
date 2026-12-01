@@ -268,7 +268,7 @@ class BloubGeometry {
         bridgeOpacity: 1.0,
         bridgeWidthRatio: 0.54,
         bridgeOffsetY: 0.10,
-        bridgeStrokeH: 0.058,
+        bridgeStrokeH: 0.068,
         baymaxWeight: 1.0,
         blinkWeight: 1.0,
       ),
@@ -377,7 +377,7 @@ class BloubGeometry {
   static Path _buildCrossIsotropicPath() {
     const ax = 0.25 * capsuleAspect;
     const ay = 0.45;
-    const ht = 0.095;
+    const ht = 0.086;
     final armLen = math.sqrt(ax * ax + ay * ay);
     final ux = ax / armLen;
     final uy = ay / armLen;
@@ -442,7 +442,7 @@ class BloubGeometry {
   static Path _traceAngryEyeRightContour({required double centerX}) {
     double ix(double relX) => (relX - centerX) * capsuleAspect;
 
-    const wingHalfThick = 0.100;
+    const wingHalfThick = 0.082;
     const blockInnerX = 0.21;
     const blockOuterX = 0.65;
     const blockBotY = 0.365;
@@ -746,7 +746,7 @@ class BloubGeometry {
     final ey = cy + 0.02 * hh;
     final ax = 0.25 * hw;
     final ay = 0.45 * hh;
-    final sw = 0.190 * hh;
+    final sw = 0.172 * hh;
 
     for (final sign in const [-1.0, 1.0]) {
       final ex = cx + sign * exOffset;
@@ -801,7 +801,7 @@ class BloubGeometry {
     final rCorner = 0.048 * hh;
     final eyeOffset = 0.34 * hw;
     final eyeY = cy + 0.14 * hh;
-    final browSw = 0.098 * hh;
+    final browSw = 0.118 * hh;
 
     for (final sign in const [-1.0, 1.0]) {
       final ex = cx + sign * eyeOffset;
@@ -838,7 +838,7 @@ class BloubGeometry {
     final rx = 0.30 * hh;
     final ry = 0.27 * hh;
     final barY = cy + 0.10 * hh;
-    final barSw = 0.058 * hh;
+    final barSw = 0.068 * hh;
 
     buf
       ..write(
@@ -1320,7 +1320,7 @@ class BloubGeometry {
       final browPaint = Paint()
         ..color = ink.withValues(alpha: (ink.a * pose.browOpacity).clamp(0.0, 1.0))
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.098 * hh
+        ..strokeWidth = 0.118 * hh
         ..strokeCap = StrokeCap.round
         ..isAntiAlias = true;
 
