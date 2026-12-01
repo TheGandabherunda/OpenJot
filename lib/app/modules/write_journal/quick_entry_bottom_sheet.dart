@@ -771,12 +771,17 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
                   ),
                 ),
                 Expanded(
-                  child: Center(
-                    child: _buildPreviewCarousel(
-                      previewItems,
-                      colors,
-                      tileBackgroundColor,
-                    ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return Center(
+                        child: _buildPreviewCarousel(
+                          previewItems,
+                          colors,
+                          tileBackgroundColor,
+                          maxAvailableHeight: constraints.maxHeight,
+                        ),
+                      );
+                    },
                   ),
                 ),
                 _buildBottomActions(colors),
@@ -1201,13 +1206,22 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
   Widget _buildPreviewCarousel(
     List<_PreviewCardItem> items,
     AppThemeColors colors,
-    Color tileBackgroundColor,
-  ) {
-    if (items.isEmpty) {
-      return _buildEmptyCarousel(colors, tileBackgroundColor);
-    }
+    Color tileBackgroundColor, {
+    required double maxAvailableHeight,
+  }) {
+    final double targetCardSize = 0.72.sw - 12.w;
+    final double indicatorReserve = items.length > 1 ? (12.h + 10.w) : 0.0;
+    final double maxCardHeight =
+        math.max(120.0, maxAvailableHeight - indicatorReserve);
+    final double cardSize = math.min(targetCardSize, maxCardHeight);
 
-    final double cardSize = 0.72.sw - 12.w;
+    if (items.isEmpty) {
+      return _buildEmptyCarousel(
+        colors,
+        tileBackgroundColor,
+        cardSize: cardSize,
+      );
+    }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1224,7 +1238,12 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
                 padding: EdgeInsets.symmetric(horizontal: 6.w),
                 child: AspectRatio(
                   aspectRatio: 1.0,
-                  child: _buildPreviewCard(item, colors, tileBackgroundColor),
+                  child: _buildPreviewCard(
+                    item,
+                    colors,
+                    tileBackgroundColor,
+                    cardSize: cardSize,
+                  ),
                 ),
               );
             },
@@ -1256,8 +1275,9 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
   Widget _buildPreviewCard(
     _PreviewCardItem item,
     AppThemeColors colors,
-    Color tileBackgroundColor,
-  ) {
+    Color tileBackgroundColor, {
+    required double cardSize,
+  }) {
     Widget content;
     switch (item.type) {
       case _PreviewCardType.media:
@@ -1302,25 +1322,30 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
             isDark: isDark,
           ),
           child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedBloubMood(
-                  moodProgress: moodIdx.toDouble(),
-                  size: 80.w,
-                ),
-                SizedBox(height: 10.h),
-                Text(
-                  (AppConstants.moods[moodIdx]['label'] ?? '').tr,
-                  style: TextStyle(
-                    fontFamily: AppConstants.font,
-                    fontSize: 16.sp,
-                    fontWeight: FontWeight.bold,
-                    color: moodColors[0],
-                    letterSpacing: -0.2,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14.w),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedBloubMood(
+                    moodProgress: moodIdx.toDouble(),
+                    size: cardSize * 0.54,
                   ),
-                ),
-              ],
+                  SizedBox(height: 12.h),
+                  Text(
+                    (AppConstants.moods[moodIdx]['label'] ?? '').tr,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppConstants.font,
+                      fontSize: 17.sp,
+                      fontWeight: FontWeight.bold,
+                      color: moodColors[0],
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -1358,12 +1383,16 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
     );
   }
 
-  Widget _buildEmptyCarousel(AppThemeColors colors, Color tileBackgroundColor) {
+  Widget _buildEmptyCarousel(
+    AppThemeColors colors,
+    Color tileBackgroundColor, {
+    required double cardSize,
+  }) {
     // Official Google Material Symbols Rounded `note_stack_add` icon path.
     const noteStackAddRoundedSvg =
         '<svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24"><path d="M280-160v-441q0-33 24-56t57-23h439q33 0 56.5 23.5T880-600v287q0 16-6 30.5T857-257L703-103q-11 11-25.5 17T647-80H360q-33 0-56.5-23.5T280-160ZM81-710q-6-33 13-59.5t52-32.5l434-77q32-6 58 13.5t34 51.5l7 31q5 20-6 32t-26 14q-15 2-28.5-5.5T600-770l-7-30-433 77 60 344q3 17-6 30.5T188-332q-17 3-30-6.5T142-365L81-710Zm279 110v440h280l160-160v-280H360Zm220 220Zm-40 40v80q0 17 11.5 28.5T580-220q17 0 28.5-11.5T620-260v-80h80q17 0 28.5-11.5T740-380q0-17-11.5-28.5T700-420h-80v-80q0-17-11.5-28.5T580-540q-17 0-28.5 11.5T540-500v80h-80q-17 0-28.5 11.5T420-380q0 17 11.5 28.5T460-340h80Z"/></svg>';
 
-    final double cardSize = 0.72.sw - 12.w;
+    final double iconSize = math.min(68.w, cardSize * 0.25);
 
     return SizedBox(
       width: cardSize,
@@ -1371,47 +1400,57 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
       child: GestureDetector(
         onTap: () => _showAddOptionsMenu(context),
         child: Container(
-          padding: EdgeInsets.symmetric(horizontal: 22.w),
+          padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
           decoration: BoxDecoration(
             color: tileBackgroundColor,
             borderRadius: BorderRadius.circular(18.r),
           ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SvgPicture.string(
-                noteStackAddRoundedSvg,
-                width: 44.w,
-                height: 44.w,
-                colorFilter: ColorFilter.mode(
-                  colors.grey2,
-                  BlendMode.srcIn,
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(120.0, cardSize - 40.w),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SvgPicture.string(
+                      noteStackAddRoundedSvg,
+                      width: iconSize,
+                      height: iconSize,
+                      colorFilter: ColorFilter.mode(
+                        colors.grey2,
+                        BlendMode.srcIn,
+                      ),
+                    ),
+                    SizedBox(height: 14.h),
+                    Text(
+                      AppConstants.selectMomentsToJournal.tr,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 17.sp,
+                        fontWeight: FontWeight.w600,
+                        color: colors.grey10,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    SizedBox(height: 6.h),
+                    Text(
+                      AppConstants.addMomentsFromMenu.tr,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 13.sp,
+                        color: colors.grey2,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              SizedBox(height: 14.h),
-              Text(
-                AppConstants.selectMomentsToJournal.tr,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: AppConstants.font,
-                  fontSize: 17.sp,
-                  fontWeight: FontWeight.w600,
-                  color: colors.grey10,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              SizedBox(height: 6.h),
-              Text(
-                AppConstants.addMomentsFromMenu.tr,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: AppConstants.font,
-                  fontSize: 13.sp,
-                  color: colors.grey2,
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

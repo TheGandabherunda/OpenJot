@@ -1945,9 +1945,28 @@ class MoodSelectorViewState extends State<MoodSelectorView>
     final Color currentNormal = lerpMoodColor(normalColors, floorIndex, ceilIndex, t);
     final Color currentBg = lerpMoodColor(backgroundColors, floorIndex, ceilIndex, t);
 
-    final Color inactiveColor = isDark
-        ? currentAccent.withOpacity(0.1)
-        : currentAccent.withOpacity(0.12);
+    final Color inactiveColor = widget.isPitchBlack
+        ? (isDark
+            ? Colors.white.withValues(alpha: 0.11)
+            : Colors.black.withValues(alpha: 0.06))
+        : (isDark
+            ? currentAccent.withValues(alpha: 0.18)
+            : Color.lerp(
+                Colors.black.withValues(alpha: 0.06),
+                currentAccent.withValues(alpha: 0.16),
+                0.55,
+              )!);
+    final Color inactiveDotColor = widget.isPitchBlack
+        ? (isDark
+            ? Colors.white.withValues(alpha: 0.34)
+            : Colors.black.withValues(alpha: 0.28))
+        : (isDark
+            ? currentAccent.withValues(alpha: 0.45)
+            : Color.lerp(
+                Colors.black.withValues(alpha: 0.28),
+                currentAccent.withValues(alpha: 0.55),
+                0.45,
+              )!);
 
     final decoration = widget.isPitchBlack
         ? BoxDecoration(color: isDark ? Colors.black : Colors.white)
@@ -2072,18 +2091,20 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                           ],
                         ),
                       ),
-                      SizedBox(
-                        height: 92.h,
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 6.h),
                         child: CustomSliderWithTooltip(
                           min: 0,
                           max: 6,
                           divisions: 6,
                           initialValue: _lastSliderValue,
+                          defaultValue: 3,
                           showValueTooltip: false,
                           minLabel: AppConstants.veryUnpleasant.tr,
                           maxLabel: AppConstants.veryPleasant.tr,
                           labelTextStyle: TextStyle(
-                            color: currentAccent.withOpacity(isDark ? 0.65 : 0.72),
+                            color: currentAccent.withValues(
+                                alpha: isDark ? 0.72 : 0.78),
                             fontSize: 12.sp,
                             fontWeight: FontWeight.w600,
                             fontFamily: AppConstants.font,
@@ -2091,11 +2112,11 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                             letterSpacing: 0.3,
                           ),
                           activeColor: currentAccent,
-                          unfocusedActiveColor: currentAccent.withOpacity(0.8),
+                          unfocusedActiveColor: currentAccent,
                           inactiveColor: inactiveColor,
-                          dividerColor: isDark ? Colors.white : currentAccent.withOpacity(0.8),
-                          focusedTrackHeight: 34.h,
-                          unfocusedTrackHeight: 28.h,
+                          inactiveDotColor: inactiveDotColor,
+                          focusedTrackHeight: 54.h,
+                          unfocusedTrackHeight: 50.h,
                           onChanged: (value) {
                             setState(() {
                               _lastSliderValue = value;
