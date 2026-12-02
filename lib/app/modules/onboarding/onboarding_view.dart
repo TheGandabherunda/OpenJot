@@ -227,20 +227,25 @@ class _AnimatedElementState extends State<_AnimatedElement>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
+      child: widget.child,
       builder: (context, child) {
-        return Transform.translate(
-          offset: Offset(0, _slideAnimation.value),
-          child: Opacity(
-            opacity: _fadeAnimation.value,
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(
-                sigmaX: _blurAnimation.value,
-                sigmaY: _blurAnimation.value,
-              ),
-              child: widget.child,
-            ),
-          ),
-        );
+        Widget current = child!;
+        final blur = _blurAnimation.value;
+        if (blur > 0.05) {
+          current = ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+            child: current,
+          );
+        }
+        final opacity = _fadeAnimation.value;
+        if (opacity < 0.999) {
+          current = Opacity(opacity: opacity, child: current);
+        }
+        final dy = _slideAnimation.value;
+        if (dy.abs() > 0.05) {
+          current = Transform.translate(offset: Offset(0, dy), child: current);
+        }
+        return current;
       },
     );
   }

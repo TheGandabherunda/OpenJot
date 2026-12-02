@@ -2083,6 +2083,9 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
                                   _sheetSlideCurve.value)
                               .clamp(0.0, 1.0)
                           : 0.0;
+                  if (pushBackProgress <= 0.005) {
+                    return cachedBehindSheet!;
+                  }
                   final behindScale = 1.0 - 0.06 * pushBackProgress;
                   final behindTopOffset = 8.h * pushBackProgress;
                   final behindRadius = 16.r * pushBackProgress;

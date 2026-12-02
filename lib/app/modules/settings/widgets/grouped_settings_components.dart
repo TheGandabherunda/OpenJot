@@ -56,30 +56,40 @@ class GroupedSettingsPalette {
   factory GroupedSettingsPalette.resolve(
     BuildContext context, {
     required bool isPitchBlack,
+    bool usePurpleTint = false,
   }) {
     final appColors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     if (isDark) {
       if (isPitchBlack) {
+        final neutralText = usePurpleTint ? appColors.grey10 : Colors.white;
+        final neutralSecondary =
+            usePurpleTint ? appColors.grey1 : const Color(0xFF8E8E8E);
+        final cardBg =
+            usePurpleTint ? const Color(0xFF141418) : const Color(0xFF141414);
         return GroupedSettingsPalette(
           sheetBackground: Colors.black,
-          cardBackground: const Color(0xFF141418),
+          cardBackground: cardBg,
           cardHighlight: Colors.white.withValues(alpha: 0.06),
           cardBorder: BorderSide.none,
           divider: Colors.white.withValues(alpha: 0.09),
           primary: appColors.primary,
-          switchActiveTrack: appColors.grey10,
-          switchActiveThumb: const Color(0xFF141418),
+          switchActiveTrack: neutralText,
+          switchActiveThumb: cardBg,
           focusBorder: const Color(0xFF0A84FF),
-          primaryText: appColors.grey10,
-          secondaryText: appColors.grey1,
-          controlTrack: const Color(0xFF1F1F26),
-          controlThumb: const Color(0xFF34343E),
+          primaryText: neutralText,
+          secondaryText: neutralSecondary,
+          controlTrack: usePurpleTint
+              ? const Color(0xFF1F1F26)
+              : const Color(0xFF1F1F1F),
+          controlThumb: usePurpleTint
+              ? const Color(0xFF34343E)
+              : const Color(0xFF343434),
           controlBorder: Colors.white.withValues(alpha: 0.08),
           switchInactiveTrack: Colors.white.withValues(alpha: 0.18),
-          badgeFill: const Color(0xFF26262C),
-          badgeIcon: appColors.grey10,
+          badgeFill: const Color(0xFF262626),
+          badgeIcon: neutralText,
           isDark: true,
           isPitchBlack: true,
         );

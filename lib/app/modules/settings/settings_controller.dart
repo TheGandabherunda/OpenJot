@@ -33,6 +33,7 @@ class SettingsScreenController extends GetxController {
   var reminderTimes = <TimeOfDay>[].obs;
   var theme = AppConstants.themeSystem.obs;
   var pitchBlack = false.obs;
+  var purpleTint = false.obs;
   var appLock = false.obs;
   var dbEncryption = false.obs;
   var biometricUnlock = false.obs;
@@ -67,6 +68,7 @@ class SettingsScreenController extends GetxController {
     reminderTimes.value = _hiveService.reminderTimes;
     theme.value = _hiveService.theme;
     pitchBlack.value = _hiveService.pitchBlack;
+    purpleTint.value = _hiveService.purpleTint;
     appLock.value = _hiveService.appLockEnabled;
     dbEncryption.value = _hiveService.dbEncryptionEnabled;
     biometricUnlock.value = _hiveService.encryptionBiometricEnabled;
@@ -239,7 +241,12 @@ class SettingsScreenController extends GetxController {
 
   void togglePitchBlack(bool value) {
     pitchBlack.value = value;
-    _hiveService.setPitchBlack(value);
+    unawaited(_hiveService.setPitchBlack(value));
+  }
+
+  void togglePurpleTint(bool value) {
+    purpleTint.value = value;
+    unawaited(_hiveService.setPurpleTint(value));
   }
 
   void toggleHideHomeStats(bool value) {

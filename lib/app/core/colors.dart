@@ -24,6 +24,20 @@ class AppColors {
   static const Color darkGrey8 = Color(0xFF030006); // Black with purple hint
   static const Color darkGrey9 = Color(0xFF1C1C24);
 
+  // Neutral Dark Palette (pure R=G=B grayscale without purple tint)
+  static const Color darkNeutralGrey10 = Color(0xFFFFFFFF);
+  static const Color darkNeutralGrey1 = Color(0xFF8E8E8E);
+  static const Color darkNeutralGrey2 = Color(0xFF636363);
+  static const Color darkNeutralGrey3 = Color(0xFF484848);
+  static const Color darkNeutralGrey4 = Color(0xFF3A3A3A);
+  static const Color darkNeutralGrey5 = Color(0xFF242424);
+  static const Color darkNeutralGrey6 = Color(0xFF141414);
+  static const Color darkNeutralGrey7 = Color(0xFF000000);
+  static const Color darkNeutralGrey8 = Color(0xFF000000);
+  static const Color darkNeutralGrey9 = Color(0xFF141414);
+  static const Color darkPitchPurpleSurface = Color(0xFF141418);
+  static const Color darkPitchPurpleElevated = Color(0xFF1F1F26);
+
   // Core Colors
   static const Color lightSuccess = Color(0xFF2E7D32);
   static const Color lightError = Color(0xFFB71C1C);

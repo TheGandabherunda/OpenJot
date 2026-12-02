@@ -804,6 +804,9 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
                                   _sheetSlideCurve.value)
                               .clamp(0.0, 1.0)
                           : 0.0;
+                  if (pushBackProgress <= 0.005) {
+                    return cachedBehindSheet!;
+                  }
                   final behindScale = 1.0 - 0.06 * pushBackProgress;
                   final behindTopOffset = 8.h * pushBackProgress;
                   final behindRadius = 16.r * pushBackProgress;
@@ -866,23 +869,24 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
                         ? _sheetController.size
                         : (_activeSheetInitialSize ?? 0.0);
                     final sheetHeight = (currentSheetSize * screenHeight) * anim;
+                    final toolbarOpacity = (anim / 0.25).clamp(0.0, 1.0);
+                    final toolbar = WriteJournalToolbar(
+                      toolbarIcons: _toolbarIcons,
+                      selectedToolbarIcon: _selectedToolbarIcon,
+                      isDraggableSheetActive: _isDraggableSheetActive,
+                      onToolbarItemTap: (icon) =>
+                          unawaited(_handleAttachmentTap(icon)),
+                      isRtlActive: false,
+                      onRtlToggle: () {},
+                      onCloseTap: _handleCloseSheetRequest,
+                    );
                     return Positioned(
                       left: 0,
                       right: 0,
                       bottom: sheetHeight + 2.0,
-                      child: Opacity(
-                        opacity: (anim / 0.25).clamp(0.0, 1.0),
-                        child: WriteJournalToolbar(
-                          toolbarIcons: _toolbarIcons,
-                          selectedToolbarIcon: _selectedToolbarIcon,
-                          isDraggableSheetActive: _isDraggableSheetActive,
-                          onToolbarItemTap: (icon) =>
-                              unawaited(_handleAttachmentTap(icon)),
-                          isRtlActive: false,
-                          onRtlToggle: () {},
-                          onCloseTap: _handleCloseSheetRequest,
-                        ),
-                      ),
+                      child: toolbarOpacity < 0.999
+                          ? Opacity(opacity: toolbarOpacity, child: toolbar)
+                          : toolbar,
                     );
                   },
                 ),

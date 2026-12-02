@@ -235,6 +235,7 @@ class AppConstants {
   static const String changeTheme = "Change theme";
   static const String theme = "Theme";
   static const String pitchBlack = "Pitch Black";
+  static const String purpleTint = "Purple Tint";
   static const String themeLight = "Light";
   static const String themeDark = "Dark";
   static const String themeSystem = "System";
@@ -319,6 +320,7 @@ class AppConstants {
   static const String isFirstLaunchKey = 'isFirstLaunch';
   static const String themeKey = 'theme';
   static const String pitchBlackKey = 'pitchBlack';
+  static const String purpleTintKey = 'purpleTint';
   static const String dailyReminderKey = 'dailyReminder';
   static const String onThisDayKey = 'onThisDay'; // NEW
   static const String rtlSupportKey = 'rtlSupport'; // NEW

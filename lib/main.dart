@@ -160,24 +160,32 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         themeMode = ThemeMode.system;
     }
 
-    return GetMaterialApp(
-      title: 'OpenJot',
-      debugShowCheckedModeBanner: false,
-      initialRoute: widget.initialRoute,
-      getPages: AppPages.routes,
-      theme: AppTheme.lightTheme(),
-      darkTheme: AppTheme.darkTheme(),
-      themeMode: themeMode,
-      translations: AppTranslations(),
-      locale: AppTranslations.resolveLocale(hiveService.localeCode),
-      fallbackLocale: const Locale('en', 'US'),
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        FallbackQuillLocalizationsDelegate(),
-      ],
-      supportedLocales: AppTranslations.supportedLocales,
+    return ValueListenableBuilder<int>(
+      valueListenable: hiveService.themeRevision,
+      builder: (context, _, __) {
+        return GetMaterialApp(
+          title: 'OpenJot',
+          debugShowCheckedModeBanner: false,
+          initialRoute: widget.initialRoute,
+          getPages: AppPages.routes,
+          theme: AppTheme.lightTheme(),
+          darkTheme: AppTheme.darkTheme(
+            isPitchBlack: hiveService.pitchBlack,
+            usePurpleTint: hiveService.purpleTint,
+          ),
+          themeMode: themeMode,
+          translations: AppTranslations(),
+          locale: AppTranslations.resolveLocale(hiveService.localeCode),
+          fallbackLocale: const Locale('en', 'US'),
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+            FallbackQuillLocalizationsDelegate(),
+          ],
+          supportedLocales: AppTranslations.supportedLocales,
+        );
+      },
     );
   }
 }

@@ -83,6 +83,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
   final GlobalKey _menuKey = GlobalKey();
 
   late final ValueNotifier<double> _appBarOffsetNotifier;
+  late final ValueNotifier<bool> _isScrolledNotifier;
   late final ValueNotifier<bool> _isScrubbing;
   late final ValueNotifier<double> _scrollProgress;
   late final ValueNotifier<bool> _canScroll;
@@ -121,6 +122,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
     };
 
     _appBarOffsetNotifier = ValueNotifier<double>(0.0);
+    _isScrolledNotifier = ValueNotifier<bool>(false);
     _isScrubbing = ValueNotifier<bool>(false);
     _scrollProgress = ValueNotifier<double>(0.0);
     _canScroll = ValueNotifier<bool>(false);
@@ -187,6 +189,10 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
     }
 
     _appBarOffsetNotifier.value = hasScrollSpace ? offset : 0.0;
+    final bool isScrolled = hasScrollSpace && offset > 2.0;
+    if (_isScrolledNotifier.value != isScrolled) {
+      _isScrolledNotifier.value = isScrolled;
+    }
 
     if (!_isScrubbing.value) {
       _scrollProgress.value =
@@ -278,6 +284,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
     _scrollController.removeListener(_onScroll);
     _scrollFadeTimer?.cancel();
     _appBarOffsetNotifier.dispose();
+    _isScrolledNotifier.dispose();
     _isScrubbing.dispose();
     _scrollProgress.dispose();
     _canScroll.dispose();
@@ -1039,11 +1046,21 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             top: 0,
             height: topBlurHeight,
             child: IgnorePointer(
-              child: ProgressiveEdgeBlur(
-                edge: ProgressiveBlurEdge.top,
-                sigma: 12,
-                curve: Curves.easeIn,
-                tint: appThemeColors.grey7.withValues(alpha: 0.28),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _isScrolledNotifier,
+                builder: (context, isScrolled, _) {
+                  return Obx(() {
+                    final active =
+                        isScrolled && widget.controller.journalEntries.isNotEmpty;
+                    return ProgressiveEdgeBlur(
+                      edge: ProgressiveBlurEdge.top,
+                      sigma: 12,
+                      curve: Curves.easeIn,
+                      tint: appThemeColors.grey7.withValues(alpha: 0.28),
+                      enabled: active,
+                    );
+                  });
+                },
               ),
             ),
           ),
@@ -1061,7 +1078,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                 final double currentHeight = maxExtent - (delta * t);
                 final double topPadding = 57.h * (1.0 - t);
                 final double bottomPadding = 21.h - (15.h * t);
-                final double fontSize = 28.sp - (4.sp * t);
+                final double titleScale = 1.0 - (4.0 / 28.0) * t;
                 final double buttonSize = 44.w - (4.w * t);
                 final double iconSize = 23.sp - (2.sp * t);
                 final outerRadius = Radius.circular(buttonSize / 2);
@@ -1079,17 +1096,19 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                          style: TextStyle(
-                            fontFamily: AppConstants.font,
-                            fontWeight: FontWeight.bold,
-                            fontSize: fontSize,
-                            color: appThemeColors.grey10,
-                            letterSpacing: -0.2,
+                        child: Transform.scale(
+                          scale: titleScale,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(
+                            AppConstants.appTitle,
+                            style: TextStyle(
+                              fontFamily: AppConstants.font,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 28.sp,
+                              color: appThemeColors.grey10,
+                              letterSpacing: -0.2,
+                            ),
                           ),
-                          child: const Text(AppConstants.appTitle),
                         ),
                       ),
                       _buildHeaderActionButton(
@@ -1141,12 +1160,16 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             bottom: 0,
             height: bottomBlurHeight,
             child: IgnorePointer(
-              child: ProgressiveEdgeBlur(
-                edge: ProgressiveBlurEdge.bottom,
-                sigma: 12,
-                curve: Curves.easeIn,
-                tint: appThemeColors.grey7.withValues(alpha: 0.28),
-              ),
+              child: Obx(() {
+                final hasEntries = widget.controller.journalEntries.isNotEmpty;
+                return ProgressiveEdgeBlur(
+                  edge: ProgressiveBlurEdge.bottom,
+                  sigma: 12,
+                  curve: Curves.easeIn,
+                  tint: appThemeColors.grey7.withValues(alpha: 0.28),
+                  enabled: hasEntries,
+                );
+              }),
             ),
           ),
           Positioned(
@@ -1154,9 +1177,10 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             left: 0,
             right: 0,
             child: Center(
-              child: Builder(
-                builder: (BuildContext innerContext) {
-                  return CustomIconButton(
+              child: RepaintBoundary(
+                child: Builder(
+                  builder: (BuildContext innerContext) {
+                    return CustomIconButton(
                     iconSize: 40,
                     iconPadding: EdgeInsets.all(14.w),
                     icon: Icons.add,
@@ -1182,6 +1206,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                     },
                   );
                 },
+                ),
               ),
             ),
           ),
@@ -1206,45 +1231,43 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                 builder: (context, _) {
                   final val = _scrubFadeController.value;
                   if (val == 0.0) return const SizedBox.shrink();
-                  return Opacity(
-                    opacity: val,
-                    child: Center(
-                      child: ValueListenableBuilder<DateTime?>(
-                        valueListenable: _scrubDate,
-                        builder: (context, date, _) {
-                          if (date == null) return const SizedBox.shrink();
-                          final monthStr = AppConstants.months[date.month - 1].tr;
-                          final yearStr = DateFormat('yyyy').format(date);
+                  return Center(
+                    child: ValueListenableBuilder<DateTime?>(
+                      valueListenable: _scrubDate,
+                      builder: (context, date, _) {
+                        if (date == null) return const SizedBox.shrink();
+                        final monthStr = AppConstants.months[date.month - 1].tr;
+                        final yearStr = DateFormat('yyyy').format(date);
 
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Text(
-                                monthStr,
-                                style: TextStyle(
-                                  fontFamily: AppConstants.font,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 44.sp,
-                                  color: Colors.white,
-                                  letterSpacing: -0.5,
-                                ),
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Text(
+                              monthStr,
+                              style: TextStyle(
+                                fontFamily: AppConstants.font,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 44.sp,
+                                color: Colors.white.withValues(alpha: val),
+                                letterSpacing: -0.5,
                               ),
-                              SizedBox(height: 4.h),
-                              Text(
-                                yearStr,
-                                style: TextStyle(
-                                  fontFamily: AppConstants.font,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 20.sp,
-                                  color: Colors.white.withOpacity(0.85),
-                                  letterSpacing: -0.2,
-                                ),
+                            ),
+                            SizedBox(height: 4.h),
+                            Text(
+                              yearStr,
+                              style: TextStyle(
+                                fontFamily: AppConstants.font,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 20.sp,
+                                color:
+                                    Colors.white.withValues(alpha: 0.85 * val),
+                                letterSpacing: -0.2,
                               ),
-                            ],
-                          );
-                        },
-                      ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   );
                 },
@@ -1337,31 +1360,30 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                                           height: badgeHeight,
                                           top: badgeTop,
                                           child: IgnorePointer(
-                                            child: Opacity(
-                                              opacity: opacity,
-                                              child: Container(
-                                                width: 36.w,
-                                                height: badgeHeight,
-                                                alignment: Alignment.center,
-                                                decoration: BoxDecoration(
-                                                  color: appThemeColors.primary,
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                          6.r),
-                                                ),
-                                                child: Text(
-                                                  formattedDate,
-                                                  maxLines: 1,
-                                                  textAlign: TextAlign.center,
-                                                  style: TextStyle(
-                                                    fontFamily:
-                                                        AppConstants.font,
-                                                    fontSize: 8.5.sp,
-                                                    fontWeight: FontWeight.bold,
-                                                    color: appThemeColors
-                                                        .onPrimary,
-                                                    letterSpacing: -0.3,
-                                                  ),
+                                            child: Container(
+                                              width: 36.w,
+                                              height: badgeHeight,
+                                              alignment: Alignment.center,
+                                              decoration: BoxDecoration(
+                                                color: appThemeColors.primary
+                                                    .withValues(alpha: opacity),
+                                                borderRadius:
+                                                    BorderRadius.circular(6.r),
+                                              ),
+                                              child: Text(
+                                                formattedDate,
+                                                maxLines: 1,
+                                                textAlign: TextAlign.center,
+                                                style: TextStyle(
+                                                  fontFamily:
+                                                      AppConstants.font,
+                                                  fontSize: 8.5.sp,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: appThemeColors
+                                                      .onPrimary
+                                                      .withValues(
+                                                          alpha: opacity),
+                                                  letterSpacing: -0.3,
                                                 ),
                                               ),
                                             ),
@@ -1406,25 +1428,20 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                                         child: Padding(
                                           padding: EdgeInsetsDirectional.only(
                                               end: 3.w),
-                                          child: Opacity(
-                                            opacity: opacity,
-                                            child: AnimatedContainer(
-                                              duration: const Duration(
-                                                  milliseconds: 180),
-                                              curve: Curves.easeOutCubic,
-                                              width: effectiveScrubbing
-                                                  ? circleSize
-                                                  : 36.w,
-                                              height: currentThumbHeight,
-                                              decoration: BoxDecoration(
-                                                color: appThemeColors.primary,
-                                                shape: BoxShape.rectangle,
-                                                borderRadius:
-                                                    BorderRadius.circular(
-                                                  effectiveScrubbing
-                                                      ? (circleSize / 2)
-                                                      : 100.r,
-                                                ),
+                                          child: Container(
+                                            width: effectiveScrubbing
+                                                ? circleSize
+                                                : 36.w,
+                                            height: currentThumbHeight,
+                                            decoration: BoxDecoration(
+                                              color: appThemeColors.primary
+                                                  .withValues(alpha: opacity),
+                                              shape: BoxShape.rectangle,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                effectiveScrubbing
+                                                    ? (circleSize / 2)
+                                                    : 100.r,
                                               ),
                                             ),
                                           ),
@@ -1463,9 +1480,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
     return GestureDetector(
       key: buttonKey,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+      child: Container(
         width: size,
         height: size,
         decoration: BoxDecoration(

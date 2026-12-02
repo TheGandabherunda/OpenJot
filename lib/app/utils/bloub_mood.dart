@@ -187,6 +187,27 @@ class BloubGeometry {
   static const Color capsuleFillColor = Color(0xFFFFFFFF);
   static const Color inkColor = Color(0xFF111111);
 
+  static final Paint _scratchFillPaint = Paint()
+    ..style = PaintingStyle.fill
+    ..isAntiAlias = true;
+  static final Paint _scratchStrokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..isAntiAlias = true;
+  static final Paint _scratchOverlayPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..isAntiAlias = true;
+  static final Paint _scratchShineWidePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..isAntiAlias = true;
+  static final Paint _scratchShineThinPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..isAntiAlias = true;
+  static final Path _scratchEyePath = Path();
+  static final Path _scratchBrowPath = Path();
+
   static final List<BloubPose> moodPoses = _buildMoodPoses();
 
   static List<BloubPose> _buildMoodPoses() {
@@ -1195,18 +1216,13 @@ class BloubGeometry {
 
     canvas.drawRRect(
       capsuleRRect,
-      Paint()
-        ..color = bodyPaintColor
-        ..style = PaintingStyle.fill
-        ..isAntiAlias = true,
+      _scratchFillPaint..color = bodyPaintColor,
     );
     canvas.drawRRect(
       capsuleRRect,
-      Paint()
+      _scratchStrokePaint
         ..color = strokePaintColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = borderW
-        ..isAntiAlias = true,
+        ..strokeWidth = borderW,
     );
 
     _paintContourMorphedFace(
@@ -1269,10 +1285,7 @@ class BloubGeometry {
         ? lerpDouble(1.0, sample.heartBeatScale, pose.loveHeartWeight)!
         : 1.0;
 
-    final fillPaint = Paint()
-      ..color = ink
-      ..style = PaintingStyle.fill
-      ..isAntiAlias = true;
+    final fillPaint = _scratchFillPaint..color = ink;
 
     // 1. Connecting bridge behind/between eyes (Baymax & Glasses)
     if (pose.bridgeOpacity > 0.01 && pose.bridgeWidthRatio > 0.01) {
@@ -1280,12 +1293,9 @@ class BloubGeometry {
       final halfBridgeSpan =
           pose.bridgeWidthRatio * hw * ((projL.widthScale + projR.widthScale) * 0.5);
       final bridgeCenterX = (lx + rx) * 0.5;
-      final bridgePaint = Paint()
+      final bridgePaint = _scratchOverlayPaint
         ..color = ink.withValues(alpha: (ink.a * pose.bridgeOpacity).clamp(0.0, 1.0))
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = pose.bridgeStrokeH * hh
-        ..strokeCap = StrokeCap.round
-        ..isAntiAlias = true;
+        ..strokeWidth = pose.bridgeStrokeH * hh;
       canvas.drawLine(
         Offset(bridgeCenterX - halfBridgeSpan, midY),
         Offset(bridgeCenterX + halfBridgeSpan, midY),
@@ -1302,13 +1312,14 @@ class BloubGeometry {
     ) {
       final sx = proj.widthScale * proj.depthScale * openWidthComp * beatScale * hw;
       final sy = proj.depthScale * effBlink * beatScale * hh;
-      final path = Path()
+      _scratchEyePath
+        ..reset()
         ..moveTo(cxEye + pts[0].dx * sx, cyEye + pts[0].dy * sy);
       for (var i = 1; i < pts.length; i++) {
-        path.lineTo(cxEye + pts[i].dx * sx, cyEye + pts[i].dy * sy);
+        _scratchEyePath.lineTo(cxEye + pts[i].dx * sx, cyEye + pts[i].dy * sy);
       }
-      path.close();
-      canvas.drawPath(path, fillPaint);
+      _scratchEyePath.close();
+      canvas.drawPath(_scratchEyePath, fillPaint);
     }
 
     drawEye(pose.leftEyeContour, lx, ly, projL);
@@ -1317,19 +1328,17 @@ class BloubGeometry {
     // 3. Worried curved brows (fade/glide smoothly on transition)
     if (pose.browOpacity > 0.01) {
       final browShift = 0.04 * hh * math.sin(sample.eyeMoodPhase * 4.0);
-      final browPaint = Paint()
+      final browPaint = _scratchOverlayPaint
         ..color = ink.withValues(alpha: (ink.a * pose.browOpacity).clamp(0.0, 1.0))
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.118 * hh
-        ..strokeCap = StrokeCap.round
-        ..isAntiAlias = true;
+        ..strokeWidth = 0.118 * hh;
 
       for (final sign in const [-1.0, 1.0]) {
         final proj = sign < 0 ? projL : projR;
         final bxShift = proj.dx;
         final byShift =
             (proj.dy * 0.45 + browShift).clamp(-0.08 * hh, 0.10 * hh);
-        final browPath = Path()
+        _scratchBrowPath
+          ..reset()
           ..moveTo(sign * 0.19 * hw + bxShift * 0.8, -0.72 * hh + byShift)
           ..quadraticBezierTo(
             sign * 0.36 * hw + bxShift * 0.9,
@@ -1337,7 +1346,7 @@ class BloubGeometry {
             sign * 0.49 * hw + bxShift,
             -0.56 * hh + byShift * 0.7,
           );
-        canvas.drawPath(browPath, browPaint);
+        canvas.drawPath(_scratchBrowPath, browPaint);
       }
     }
 
@@ -1348,18 +1357,12 @@ class BloubGeometry {
       final gAlpha = (gleamColor.a * gleamFade).clamp(0.0, 1.0);
       final gleamScaleY =
           (0.45 + 0.55 * pose.gleamOpacity) * effBlink.clamp(0.45, 1.0);
-      final shineWide = Paint()
+      final shineWide = _scratchShineWidePaint
         ..color = gleamColor.withValues(alpha: gAlpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.078 * hh
-        ..strokeCap = StrokeCap.round
-        ..isAntiAlias = true;
-      final shineThin = Paint()
+        ..strokeWidth = 0.078 * hh;
+      final shineThin = _scratchShineThinPaint
         ..color = gleamColor.withValues(alpha: gAlpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.038 * hh
-        ..strokeCap = StrokeCap.round
-        ..isAntiAlias = true;
+        ..strokeWidth = 0.038 * hh;
       final glintShift = (-sample.theta * 0.24 * hw).clamp(-0.07 * hw, 0.07 * hw);
 
       for (final item in [

@@ -22,8 +22,6 @@ class HomeController extends GetxController {
 
   // Pre-rasterized mood images for maximum scroll performance
   final moodImages = <int, ui.Image>{}.obs;
-  // Large rasterized images for the selector to maintain sharpness (480x480)
-  final moodImagesLarge = <int, ui.Image>{}.obs;
 
   // Reactive audio state
   final currentlyPlayingPath = RxnString();
@@ -32,6 +30,12 @@ class HomeController extends GetxController {
   final currentSortType = 'time'.obs;
   final hideHomeStats = false.obs;
   final hideInsightsStats = false.obs;
+
+  bool _statsDirty = true;
+  int _cachedTotalEntriesThisYear = 0;
+  int _cachedTotalWordsWritten = 0;
+  int _cachedDaysJournaled = 0;
+  Set<DateTime> _cachedJournaledDates = {};
   final Map<String, String> _sortTypeDisplayNames = {
     'time': AppConstants.entryTime,
     'bookmark': AppConstants.bookmarkFirst,
@@ -102,8 +106,6 @@ class HomeController extends GetxController {
   Future<void> reRasterizeMood(int moodIndex) async {
     // 3x scale for high-density displays (22w * 3 = 66 pixels)
     const double targetSizeSmall = 66.0;
-    // 3x scale for the large selector (160w * 3 = 480 pixels)
-    const double targetSizeLarge = 480.0;
 
     try {
       final loader = SvgStringLoader(MoodHelper.getMoodSvgString(moodIndex));
@@ -111,9 +113,6 @@ class HomeController extends GetxController {
 
       // Rasterize Small
       moodImages[moodIndex] = await _renderToImage(pictureInfo, targetSizeSmall);
-
-      // Rasterize Large
-      moodImagesLarge[moodIndex] = await _renderToImage(pictureInfo, targetSizeLarge);
     } catch (e) {
       // Failed to rasterize mood icon $moodIndex
     }
@@ -172,6 +171,7 @@ class HomeController extends GetxController {
 
     journalEntries.assignAll(loadedEntries.where((e) => !e.isDraft));
     draftEntries.assignAll(loadedEntries.where((e) => e.isDraft));
+    _statsDirty = true;
 
     sortEntries(currentSortType.value);
     draftEntries.sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -180,6 +180,7 @@ class HomeController extends GetxController {
   void addJournalEntry(JournalEntry entry) {
     _hiveService.addJournalEntry(entry);
     plainTextCache[entry.id] = entry.content.toPlainText().trim();
+    _statsDirty = true;
     if (entry.isDraft) {
       draftEntries.insert(0, entry);
       draftEntries.sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -194,6 +195,7 @@ class HomeController extends GetxController {
 
     final plainText = updatedEntry.content.toPlainText().trim();
     plainTextCache[updatedEntry.id] = plainText;
+    _statsDirty = true;
 
     final isTextEmpty = plainText.isEmpty;
     final isMediaEmpty = updatedEntry.galleryImages.isEmpty &&
@@ -227,6 +229,7 @@ class HomeController extends GetxController {
     journalEntries.removeWhere((e) => e.id == entryId);
     draftEntries.removeWhere((e) => e.id == entryId);
     plainTextCache.remove(entryId);
+    _statsDirty = true;
   }
 
   void toggleBookmarkStatus(String entryId) {
@@ -334,32 +337,53 @@ class HomeController extends GetxController {
     return monthlyCounts;
   }
 
-  int get totalEntriesThisYear {
+  void _ensureStatsComputed() {
+    // Always touch reactive journalEntries so Obx observers track list updates cleanly.
+    final _ = journalEntries.length;
+    if (!_statsDirty) return;
     final currentYear = DateTime.now().year;
-    return journalEntries
-        .where((entry) => entry.createdAt.year == currentYear)
-        .length;
+    var yearCount = 0;
+    var wordCount = 0;
+    final dates = <DateTime>{};
+
+    for (final entry in journalEntries) {
+      final dt = entry.createdAt;
+      if (dt.year == currentYear) {
+        yearCount++;
+      }
+      dates.add(DateTime(dt.year, dt.month, dt.day));
+      final text =
+          plainTextCache[entry.id] ?? entry.content.toPlainText().trim();
+      if (text.isNotEmpty) {
+        wordCount += text.split(RegExp(r'\s+')).length;
+      }
+    }
+
+    _cachedTotalEntriesThisYear = yearCount;
+    _cachedTotalWordsWritten = wordCount;
+    _cachedDaysJournaled = dates.length;
+    _cachedJournaledDates = dates;
+    _statsDirty = false;
+  }
+
+  int get totalEntriesThisYear {
+    _ensureStatsComputed();
+    return _cachedTotalEntriesThisYear;
   }
 
   int get totalWordsWritten {
-    return journalEntries.fold<int>(0, (sum, entry) {
-      final text = entry.content.toPlainText().trim();
-      if (text.isEmpty) return sum;
-      return sum + text.split(RegExp(r'\s+')).length;
-    });
+    _ensureStatsComputed();
+    return _cachedTotalWordsWritten;
   }
 
   int get daysJournaled {
-    if (journalEntries.isEmpty) return 0;
-    return journaledDates.length;
+    _ensureStatsComputed();
+    return _cachedDaysJournaled;
   }
 
   Set<DateTime> get journaledDates {
-    if (journalEntries.isEmpty) return {};
-    return journalEntries.map((entry) {
-      final date = entry.createdAt;
-      return DateTime(date.year, date.month, date.day);
-    }).toSet();
+    _ensureStatsComputed();
+    return _cachedJournaledDates;
   }
 
   /// Attaches reactive UI listener to the currently open journals box.

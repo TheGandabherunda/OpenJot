@@ -57,8 +57,11 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
     final appThemeColors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPitchBlack = controller.pitchBlack.value;
-    final palette =
-        GroupedSettingsPalette.resolve(context, isPitchBlack: isPitchBlack);
+    final palette = GroupedSettingsPalette.resolve(
+      context,
+      isPitchBlack: isPitchBlack,
+      usePurpleTint: controller.purpleTint.value,
+    );
 
     showCupertinoModalBottomSheet(
       context: context,
@@ -246,8 +249,12 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
 
     return Obx(() {
       final isPitchBlack = controller.pitchBlack.value;
-      final palette =
-          GroupedSettingsPalette.resolve(context, isPitchBlack: isPitchBlack);
+      final usePurpleTint = controller.purpleTint.value;
+      final palette = GroupedSettingsPalette.resolve(
+        context,
+        isPitchBlack: isPitchBlack,
+        usePurpleTint: usePurpleTint,
+      );
       final autoDeleteDays = controller.autoDeleteDraftsDays.value;
 
       return Material(
@@ -538,6 +545,14 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                     value: controller.pitchBlack.value,
                     onChanged: controller.togglePitchBlack,
                   ),
+                  if (controller.pitchBlack.value)
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.purpleTint.tr,
+                      icon: Icons.tonality_rounded,
+                      palette: palette,
+                      value: controller.purpleTint.value,
+                      onChanged: controller.togglePurpleTint,
+                    ),
                 ],
               ),
               SizedBox(height: 22.h),

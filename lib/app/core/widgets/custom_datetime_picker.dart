@@ -103,9 +103,15 @@ class _PickerPalette {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPitchBlack =
         Get.isRegistered<HiveService>() && Get.find<HiveService>().pitchBlack;
+    final usePurpleTint =
+        Get.isRegistered<HiveService>() && Get.find<HiveService>().purpleTint;
 
     final dialogSurface = isPitchBlack
-        ? (isDark ? const Color(0xFF121215) : Colors.white)
+        ? (isDark
+            ? (usePurpleTint
+                ? const Color(0xFF121215)
+                : const Color(0xFF121212))
+            : Colors.white)
         : themeColors.grey6;
 
     final controlSurface = isPitchBlack

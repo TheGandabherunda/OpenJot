@@ -1864,8 +1864,7 @@ class MoodSelectorView extends StatefulWidget {
   State<MoodSelectorView> createState() => MoodSelectorViewState();
 }
 
-class MoodSelectorViewState extends State<MoodSelectorView>
-    with TickerProviderStateMixin {
+class MoodSelectorViewState extends State<MoodSelectorView> {
   late int _currentMoodIndex;
   late double _lastSliderValue;
 
@@ -1890,7 +1889,7 @@ class MoodSelectorViewState extends State<MoodSelectorView>
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // We use a double mood index for continuous color transitions
+    // Continuous mood index for fluid background wash interpolation.
     final double displayIndex = _lastSliderValue.clamp(0.0, 6.0);
     final int floorIndex = displayIndex.floor();
     final int ceilIndex = displayIndex.ceil();
@@ -1899,51 +1898,21 @@ class MoodSelectorViewState extends State<MoodSelectorView>
     final moodIndex = _currentMoodIndex.clamp(0, _moods.length - 1);
     final selectedMood = _moods[moodIndex];
 
-    // Harmonious theme-aware color lists
-    final moodThemeColors = List.generate(
-      _moods.length,
-      (i) => MoodHelper.getMoodThemeColors(i, colors, isDark),
-    );
+    final floorPalette = MoodHelper.getMoodThemeColors(floorIndex, colors, isDark);
+    final ceilPalette = floorIndex == ceilIndex
+        ? floorPalette
+        : MoodHelper.getMoodThemeColors(ceilIndex, colors, isDark);
 
-    final backgroundColors = [
-      moodThemeColors[0][2],
-      moodThemeColors[1][2],
-      moodThemeColors[2][2],
-      moodThemeColors[3][2],
-      moodThemeColors[4][2],
-      moodThemeColors[5][2],
-      moodThemeColors[6][2],
-    ];
-
-    final normalColors = [
-      moodThemeColors[0][1],
-      moodThemeColors[1][1],
-      moodThemeColors[2][1],
-      moodThemeColors[3][1],
-      moodThemeColors[4][1],
-      moodThemeColors[5][1],
-      moodThemeColors[6][1],
-    ];
-
-    final accentColors = [
-      moodThemeColors[0][0],
-      moodThemeColors[1][0],
-      moodThemeColors[2][0],
-      moodThemeColors[3][0],
-      moodThemeColors[4][0],
-      moodThemeColors[5][0],
-      moodThemeColors[6][0],
-    ];
-
-    // Helper to lerp between two indices in the color lists
-    Color lerpMoodColor(List<Color> colorList, int i1, int i2, double t) {
-      return Color.lerp(colorList[i1], colorList[i2], t)!;
-    }
-
-    // Calculate interpolated colors for fluid background "wash"
-    final Color currentAccent = lerpMoodColor(accentColors, floorIndex, ceilIndex, t);
-    final Color currentNormal = lerpMoodColor(normalColors, floorIndex, ceilIndex, t);
-    final Color currentBg = lerpMoodColor(backgroundColors, floorIndex, ceilIndex, t);
+    // Interpolate [accent, normal, bg] only for the active pair around displayIndex.
+    final Color currentAccent = t == 0
+        ? floorPalette[0]
+        : Color.lerp(floorPalette[0], ceilPalette[0], t)!;
+    final Color currentNormal = t == 0
+        ? floorPalette[1]
+        : Color.lerp(floorPalette[1], ceilPalette[1], t)!;
+    final Color currentBg = t == 0
+        ? floorPalette[2]
+        : Color.lerp(floorPalette[2], ceilPalette[2], t)!;
 
     final Color inactiveColor = widget.isPitchBlack
         ? (isDark
@@ -1968,8 +1937,30 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                 0.45,
               )!);
 
+    final outerColor = isDark
+        ? Color.lerp(currentNormal, currentBg, 0.4)!
+        : Color.lerp(currentBg, currentNormal, 0.08)!;
+    final brightTarget =
+        Color.lerp(currentAccent, const Color(0xFFFFFFFF), 0.5)!;
+    final centerColor = isDark
+        ? Color.lerp(outerColor, brightTarget, 0.65)!
+        : Color.lerp(outerColor, const Color(0xFFFFFFFF), 0.9)!;
+    final pitchBaseBg = isDark ? Colors.black : Colors.white;
+
     final decoration = widget.isPitchBlack
-        ? BoxDecoration(color: isDark ? Colors.black : Colors.white)
+        ? BoxDecoration(
+            color: pitchBaseBg,
+            gradient: RadialGradient(
+              center: const Alignment(0.0, -0.30),
+              radius: 1.05,
+              colors: [
+                centerColor.withValues(alpha: isDark ? 0.58 : 0.72),
+                outerColor.withValues(alpha: isDark ? 0.42 : 0.36),
+                pitchBaseBg.withValues(alpha: 0.0),
+              ],
+              stops: const [0.0, 0.50, 0.96],
+            ),
+          )
         : MoodHelper.buildMoodWashDecoration(
             currentAccent,
             currentNormal,
@@ -1977,9 +1968,7 @@ class MoodSelectorViewState extends State<MoodSelectorView>
             isDark: isDark,
           );
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOutCubic,
+    return DecoratedBox(
       decoration: decoration,
       child: Stack(
         children: [
@@ -2012,20 +2001,23 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                               child: Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  // Lush Glow behind the Bloub
-                                  Container(
-                                    width: 168.w,
-                                    height: 168.w,
+                                  // Lightweight radial halo behind Bloub (no expensive blur pass)
+                                  DecoratedBox(
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: currentAccent.withOpacity(
-                                              isDark ? 0.25 : 0.15),
-                                          blurRadius: 50,
-                                          spreadRadius: 15,
-                                        ),
-                                      ],
+                                      gradient: RadialGradient(
+                                        colors: [
+                                          currentAccent.withValues(
+                                            alpha: isDark ? 0.30 : 0.18,
+                                          ),
+                                          currentAccent.withValues(alpha: 0.0),
+                                        ],
+                                        stops: const [0.15, 1.0],
+                                      ),
+                                    ),
+                                    child: SizedBox(
+                                      width: 240.w,
+                                      height: 240.w,
                                     ),
                                   ),
                                   AnimatedBloubMood(

@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 /// Which edge of [ProgressiveEdgeBlur] has the strongest blur.
@@ -17,10 +16,9 @@ const int _curveSamples = 8;
 
 const int _uBand = 2;
 const int _uSigma = 6;
-const int _uVertical = 7;
-const int _uEdge = 8;
-const int _uCurve = 9;
-const int _uTint = 17;
+const int _uEdge = 7;
+const int _uCurve = 8;
+const int _uTint = 16;
 
 ui.FragmentProgram? _program;
 Future<ui.FragmentProgram>? _loading;
@@ -31,10 +29,10 @@ Future<ui.FragmentProgram> _loadProgram() {
   );
 }
 
-/// Performance-friendly single-pass-per-axis progressive backdrop blur.
+/// Performance-friendly single-pass progressive backdrop blur.
 ///
-/// Renders via one [BackdropFilterLayer] with a bilinear-paired separable
-/// Gaussian runtime shader so scrolling stays smooth with zero grid artifacts.
+/// Renders via one [BackdropFilterLayer] when active and falls back automatically
+/// to a lightweight linear gradient when disabled or covered by a modal route.
 class ProgressiveEdgeBlur extends StatefulWidget {
   /// Creates a progressive backdrop blur anchored to [edge].
   const ProgressiveEdgeBlur({
@@ -44,6 +42,7 @@ class ProgressiveEdgeBlur extends StatefulWidget {
     this.curve = Curves.easeIn,
     this.tint,
     this.fallbackColor,
+    this.enabled = true,
   }) : assert(sigma >= 0);
 
   /// The edge where blur strength reaches [sigma].
@@ -58,8 +57,11 @@ class ProgressiveEdgeBlur extends StatefulWidget {
   /// Optional subtle tint mixed strictly near [edge].
   final Color? tint;
 
-  /// Fallback gradient color when shader backdrop filters are unsupported.
+  /// Fallback gradient color when shader backdrop filters are unsupported or paused.
   final Color? fallbackColor;
+
+  /// Enables live backdrop shader filtering when true; false paints the fallback.
+  final bool enabled;
 
   /// Whether custom shader image filters are supported on this backend.
   static bool get isSupported => ui.ImageFilter.isShaderFilterSupported;
@@ -91,12 +93,19 @@ class _ProgressiveEdgeBlurState extends State<ProgressiveEdgeBlur> {
   @override
   Widget build(BuildContext context) {
     final program = _program;
+    final routeActive = (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    final useShader = widget.enabled &&
+        routeActive &&
+        ProgressiveEdgeBlur.isSupported &&
+        program != null;
+
     return IgnorePointer(
-      child: !ProgressiveEdgeBlur.isSupported || program == null
+      child: !useShader
           ? _FallbackEdgeGradient(
               edge: widget.edge,
               curve: widget.curve,
-              color: widget.fallbackColor,
+              color: widget.fallbackColor ?? widget.tint,
             )
           : _ProgressiveBlurRenderWidget(
               program: program,
@@ -124,7 +133,7 @@ class _FallbackEdgeGradient extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = this.color;
-    if (color == null) {
+    if (color == null || color.a == 0) {
       return const SizedBox.expand();
     }
 
@@ -148,12 +157,11 @@ class _FallbackEdgeGradient extends StatelessWidget {
             begin: begin,
             end: end,
             colors: [
-              for (var i = 0; i < _curveSamples; i++)
-                color.withValues(
-                  alpha:
-                      color.a * curve.transform(1 - i / (_curveSamples - 1)),
-                ),
+              color.withValues(alpha: color.a),
+              color.withValues(alpha: color.a * 0.45),
+              color.withValues(alpha: 0),
             ],
+            stops: const [0.0, 0.55, 1.0],
           ),
         ),
       ),
@@ -212,24 +220,17 @@ class _RenderProgressiveBlur extends RenderBox {
     required Curve curve,
     required Color? tint,
     required double devicePixelRatio,
-  })  : _horizontal = program.fragmentShader(),
-        _vertical = program.fragmentShader(),
+  })  : _shader = program.fragmentShader(),
         _edge = edge,
         _sigma = sigma,
         _curve = curve,
         _tint = tint,
         _devicePixelRatio = devicePixelRatio;
 
-  final ui.FragmentShader _horizontal;
-  final ui.FragmentShader _vertical;
+  final ui.FragmentShader _shader;
   final LayerHandle<ClipRectLayer> _clipLayer = LayerHandle<ClipRectLayer>();
-  final LayerHandle<BackdropFilterLayer> _horizLayer =
+  final LayerHandle<BackdropFilterLayer> _blurLayer =
       LayerHandle<BackdropFilterLayer>();
-  final LayerHandle<BackdropFilterLayer> _vertLayer =
-      LayerHandle<BackdropFilterLayer>();
-
-  Rect? _paintedRect;
-  bool _watching = false;
 
   ProgressiveBlurEdge get edge => _edge;
   ProgressiveBlurEdge _edge;
@@ -286,72 +287,41 @@ class _RenderProgressiveBlur extends RenderBox {
   @override
   bool get alwaysNeedsCompositing => true;
 
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _watching = true;
-    _watchPosition();
-  }
-
-  @override
-  void detach() {
-    _watching = false;
-    super.detach();
-  }
-
-  void _watchPosition() {
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!_watching) return;
-      if (hasSize && _paintedRect != null && _screenRect() != _paintedRect) {
-        markNeedsPaint();
-      }
-      _watchPosition();
-    });
-  }
-
   Rect _screenRect() =>
       MatrixUtils.transformRect(getTransformTo(null), Offset.zero & size);
 
-  void _setUniforms(ui.FragmentShader shader, Rect band, bool vertical) {
+  void _setUniforms(Rect band) {
     final tint = _tint ?? const Color(0x00000000);
-    shader
+    _shader
       ..setFloat(_uBand, band.left)
       ..setFloat(_uBand + 1, band.top)
       ..setFloat(_uBand + 2, band.width)
       ..setFloat(_uBand + 3, band.height)
       ..setFloat(_uSigma, _sigma * _devicePixelRatio)
-      ..setFloat(_uVertical, vertical ? 1 : 0)
       ..setFloat(_uEdge, _edge.index.toDouble())
       ..setFloat(_uTint, tint.r * tint.a)
       ..setFloat(_uTint + 1, tint.g * tint.a)
       ..setFloat(_uTint + 2, tint.b * tint.a)
       ..setFloat(_uTint + 3, tint.a);
     for (var i = 0; i < _curveSamples; i++) {
-      shader.setFloat(_uCurve + i, _curve.transform(i / (_curveSamples - 1)));
+      _shader.setFloat(_uCurve + i, _curve.transform(i / (_curveSamples - 1)));
     }
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     final screenRect = _screenRect();
-    _paintedRect = screenRect;
     final band = Rect.fromLTRB(
       screenRect.left * _devicePixelRatio,
       screenRect.top * _devicePixelRatio,
       screenRect.right * _devicePixelRatio,
       screenRect.bottom * _devicePixelRatio,
     );
-    _setUniforms(_horizontal, band, false);
-    _setUniforms(_vertical, band, true);
+    _setUniforms(band);
 
-    final horizBackdrop = _horizLayer.layer ??= BackdropFilterLayer();
-    horizBackdrop.filter = ui.ImageFilter.shader(
-      _horizontal,
-      filterQuality: ui.FilterQuality.low,
-    );
-    final vertBackdrop = _vertLayer.layer ??= BackdropFilterLayer();
-    vertBackdrop.filter = ui.ImageFilter.shader(
-      _vertical,
+    final blurBackdrop = _blurLayer.layer ??= BackdropFilterLayer();
+    blurBackdrop.filter = ui.ImageFilter.shader(
+      _shader,
       filterQuality: ui.FilterQuality.low,
     );
 
@@ -360,8 +330,7 @@ class _RenderProgressiveBlur extends RenderBox {
       offset,
       Offset.zero & size,
       (context, offset) {
-        context.pushLayer(horizBackdrop, _paintNothing, offset);
-        context.pushLayer(vertBackdrop, _paintNothing, offset);
+        context.pushLayer(blurBackdrop, _paintNothing, offset);
       },
       oldLayer: _clipLayer.layer,
     );
@@ -372,10 +341,8 @@ class _RenderProgressiveBlur extends RenderBox {
   @override
   void dispose() {
     _clipLayer.layer = null;
-    _horizLayer.layer = null;
-    _vertLayer.layer = null;
-    _horizontal.dispose();
-    _vertical.dispose();
+    _blurLayer.layer = null;
+    _shader.dispose();
     super.dispose();
   }
 }

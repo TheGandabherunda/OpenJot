@@ -51,6 +51,7 @@ class _MoodEditorTheme {
     required AppThemeColors colors,
     required bool isDark,
     required bool isPitchBlack,
+    bool usePurpleTint = false,
   }) {
     final washAccent = moodColors[0];
     final washNormal = moodColors[1];
@@ -66,11 +67,17 @@ class _MoodEditorTheme {
     if (isDark) {
       // Neutral bottom sheet canvas; mood wash comes strictly from top spotlight.
       final baseBg = isPitchBlack ? Colors.black : colors.grey7;
+      final neutralCardBase = usePurpleTint
+          ? const Color(0xFF141418)
+          : const Color(0xFF141414);
+      final neutralPillBase = usePurpleTint
+          ? const Color(0xFF232328)
+          : const Color(0xFF232323);
       final containerBg = isPitchBlack
-          ? Color.lerp(const Color(0xFF141418), washNormal, 0.14)!
+          ? Color.lerp(neutralCardBase, washNormal, 0.14)!
           : Color.lerp(colors.grey6, washBg, 0.58)!;
       final activePill = isPitchBlack
-          ? Color.lerp(const Color(0xFF232328), washNormal, 0.28)!
+          ? Color.lerp(neutralPillBase, washNormal, 0.28)!
           : Color.lerp(containerBg, washNormal, 0.38)!;
 
       return _MoodEditorTheme(
@@ -621,8 +628,11 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isPitchBlack = Get.isRegistered<SettingsScreenController>() &&
-        Get.find<SettingsScreenController>().pitchBlack.value;
+    final settingsCtrl = Get.isRegistered<SettingsScreenController>()
+        ? Get.find<SettingsScreenController>()
+        : null;
+    final isPitchBlack = settingsCtrl?.pitchBlack.value ?? false;
+    final usePurpleTint = settingsCtrl?.purpleTint.value ?? false;
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -641,6 +651,7 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
       colors: colors,
       isDark: isDark,
       isPitchBlack: isPitchBlack,
+      usePurpleTint: usePurpleTint,
     );
 
     final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;

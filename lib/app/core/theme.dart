@@ -222,6 +222,8 @@ class AppTheme {
     Color? primaryColorOverride,
     Color? secondaryColorOverride,
     Color? tertiaryColorOverride,
+    bool isPitchBlack = false,
+    bool usePurpleTint = false,
   }) {
     // Use the main shade (index 0) for primary, secondary, tertiary colors in ThemeData
     final Color defaultPrimary = getNamedColors(Brightness.dark)['Indigo']!;
@@ -236,10 +238,56 @@ class AppTheme {
     final Color onSecondary = _getContrastingTextColor(secondary);
     final Color onTertiary = _getContrastingTextColor(tertiary);
 
+    final Color g1;
+    final Color g2;
+    final Color g3;
+    final Color g4;
+    final Color g5;
+    final Color g6;
+    final Color g7;
+    final Color g8;
+    final Color g9;
+    final Color g10;
+
+    if (isPitchBlack && !usePurpleTint) {
+      g1 = AppColors.darkNeutralGrey1;
+      g2 = AppColors.darkNeutralGrey2;
+      g3 = AppColors.darkNeutralGrey3;
+      g4 = AppColors.darkNeutralGrey4;
+      g5 = AppColors.darkNeutralGrey5;
+      g6 = AppColors.darkNeutralGrey6;
+      g7 = AppColors.darkNeutralGrey7;
+      g8 = AppColors.darkNeutralGrey8;
+      g9 = AppColors.darkNeutralGrey9;
+      g10 = AppColors.darkNeutralGrey10;
+    } else if (isPitchBlack && usePurpleTint) {
+      g1 = AppColors.darkGrey1;
+      g2 = AppColors.darkGrey2;
+      g3 = AppColors.darkGrey3;
+      g4 = AppColors.darkGrey4;
+      g5 = AppColors.darkPitchPurpleElevated;
+      g6 = AppColors.darkPitchPurpleSurface;
+      g7 = const Color(0xFF000000);
+      g8 = const Color(0xFF000000);
+      g9 = AppColors.darkPitchPurpleSurface;
+      g10 = AppColors.darkGrey10;
+    } else {
+      g1 = AppColors.darkGrey1;
+      g2 = AppColors.darkGrey2;
+      g3 = AppColors.darkGrey3;
+      g4 = AppColors.darkGrey4;
+      g5 = AppColors.darkGrey5;
+      g6 = AppColors.darkGrey6;
+      g7 = AppColors.darkGrey7;
+      g8 = AppColors.darkGrey8;
+      g9 = AppColors.darkGrey9;
+      g10 = AppColors.darkGrey10;
+    }
+
     // Define the default text theme with OpenRunde font for dark theme
     final TextTheme baseTextTheme = const TextTheme().apply(
-      bodyColor: AppColors.darkGrey10,
-      displayColor: AppColors.darkGrey10,
+      bodyColor: g10,
+      displayColor: g10,
       fontFamily: 'OpenRunde', // Apply OpenRunde as the default font
     );
 
@@ -247,7 +295,7 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       primaryColor: primary,
-      scaffoldBackgroundColor: AppColors.darkGrey7,
+      scaffoldBackgroundColor: g7,
       colorScheme: ColorScheme.dark(
         primary: primary,
         onPrimary: onPrimary,
@@ -255,15 +303,15 @@ class AppTheme {
         onSecondary: onSecondary,
         tertiary: tertiary,
         onTertiary: onTertiary,
-        surface: AppColors.darkGrey7,
-        background: AppColors.darkGrey7,
+        surface: g7,
+        background: g7,
         error: AppColors.darkError,
         onError: _getContrastingTextColor(AppColors.darkError),
         surfaceTint: primary,
       ),
       textTheme: baseTextTheme,
       // Use the baseTextTheme with OpenRunde
-      iconTheme: const IconThemeData(color: AppColors.darkGrey10),
+      iconTheme: IconThemeData(color: g10),
       appBarTheme: AppBarTheme(
         color: primary,
         foregroundColor: onPrimary,
@@ -285,7 +333,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.darkGrey6,
+        fillColor: g6,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
@@ -311,7 +359,7 @@ class AppTheme {
           horizontal: 16,
         ),
         hintStyle: baseTextTheme.bodyMedium?.copyWith(
-          color: AppColors.darkGrey1,
+          color: g1,
         ),
         // Apply font to hint text
         labelStyle: baseTextTheme.bodyMedium?.copyWith(
@@ -339,7 +387,7 @@ class AppTheme {
       // Card Theme - Changed to CardThemeData
       cardTheme: CardThemeData(
         // Changed from CardTheme to CardThemeData
-        color: AppColors.darkGrey7,
+        color: g7,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
@@ -351,16 +399,16 @@ class AppTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[
         AppThemeColors(
-          grey1: AppColors.darkGrey1,
-          grey2: AppColors.darkGrey2,
-          grey3: AppColors.darkGrey3,
-          grey4: AppColors.darkGrey4,
-          grey5: AppColors.darkGrey5,
-          grey6: AppColors.darkGrey6,
-          grey7: AppColors.darkGrey7,
-          grey8: AppColors.darkGrey8,
-          grey9: AppColors.darkGrey9,
-          grey10: AppColors.darkGrey10,
+          grey1: g1,
+          grey2: g2,
+          grey3: g3,
+          grey4: g4,
+          grey5: g5,
+          grey6: g6,
+          grey7: g7,
+          grey8: g8,
+          grey9: g9,
+          grey10: g10,
           primary: primary,
           onPrimary: onPrimary,
           secondary: secondary,

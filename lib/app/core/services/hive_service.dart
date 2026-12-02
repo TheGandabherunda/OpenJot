@@ -575,10 +575,21 @@ class HiveService extends GetxService {
   Future<void> setTheme(String theme) =>
       settingsBox.put(AppConstants.themeKey, theme);
 
+  final ValueNotifier<int> themeRevision = ValueNotifier<int>(0);
+
   bool get pitchBlack =>
       settingsBox.get(AppConstants.pitchBlackKey, defaultValue: false);
-  Future<void> setPitchBlack(bool value) =>
-      settingsBox.put(AppConstants.pitchBlackKey, value);
+  Future<void> setPitchBlack(bool value) async {
+    await settingsBox.put(AppConstants.pitchBlackKey, value);
+    themeRevision.value++;
+  }
+
+  bool get purpleTint =>
+      settingsBox.get(AppConstants.purpleTintKey, defaultValue: false);
+  Future<void> setPurpleTint(bool value) async {
+    await settingsBox.put(AppConstants.purpleTintKey, value);
+    themeRevision.value++;
+  }
 
   bool get dailyReminder =>
       settingsBox.get(AppConstants.dailyReminderKey, defaultValue: false);

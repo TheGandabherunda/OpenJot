@@ -53,11 +53,13 @@ class TermsAndConditionsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isPitchBlack = Get.isRegistered<SettingsScreenController>() &&
-        Get.find<SettingsScreenController>().pitchBlack.value;
+    final settingsCtrl = Get.isRegistered<SettingsScreenController>()
+        ? Get.find<SettingsScreenController>()
+        : null;
     final palette = GroupedSettingsPalette.resolve(
       context,
-      isPitchBlack: isPitchBlack,
+      isPitchBlack: settingsCtrl?.pitchBlack.value ?? false,
+      usePurpleTint: settingsCtrl?.purpleTint.value ?? false,
     );
 
     return SettingsDetailScaffold(
