@@ -84,7 +84,7 @@ class AppAlertDialog extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isPitchBlack = Get.isRegistered<HiveService>() &&
         Get.find<HiveService>().pitchBlack;
-    final usePurpleTint = Get.isRegistered<HiveService>() &&
+    final usePurpleTint = !Get.isRegistered<HiveService>() ||
         Get.find<HiveService>().purpleTint;
 
     final cardBg = isPitchBlack

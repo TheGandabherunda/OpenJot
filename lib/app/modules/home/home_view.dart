@@ -1046,22 +1046,21 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             top: 0,
             height: topBlurHeight,
             child: IgnorePointer(
-              child: ValueListenableBuilder<bool>(
-                valueListenable: _isScrolledNotifier,
-                builder: (context, isScrolled, _) {
-                  return Obx(() {
-                    final active =
-                        isScrolled && widget.controller.journalEntries.isNotEmpty;
+              child: Obx(() {
+                final hasEntries = widget.controller.journalEntries.isNotEmpty;
+                return ValueListenableBuilder<bool>(
+                  valueListenable: _isScrolledNotifier,
+                  builder: (context, isScrolled, _) {
                     return ProgressiveEdgeBlur(
                       edge: ProgressiveBlurEdge.top,
                       sigma: 12,
                       curve: Curves.easeIn,
                       tint: appThemeColors.grey7.withValues(alpha: 0.28),
-                      enabled: active,
+                      enabled: isScrolled && hasEntries,
                     );
-                  });
-                },
-              ),
+                  },
+                );
+              }),
             ),
           ),
           Positioned(

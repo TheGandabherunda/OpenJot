@@ -104,7 +104,7 @@ class _PickerPalette {
     final isPitchBlack =
         Get.isRegistered<HiveService>() && Get.find<HiveService>().pitchBlack;
     final usePurpleTint =
-        Get.isRegistered<HiveService>() && Get.find<HiveService>().purpleTint;
+        !Get.isRegistered<HiveService>() || Get.find<HiveService>().purpleTint;
 
     final dialogSurface = isPitchBlack
         ? (isDark

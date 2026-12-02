@@ -585,7 +585,7 @@ class HiveService extends GetxService {
   }
 
   bool get purpleTint =>
-      settingsBox.get(AppConstants.purpleTintKey, defaultValue: false);
+      settingsBox.get(AppConstants.purpleTintKey, defaultValue: true);
   Future<void> setPurpleTint(bool value) async {
     await settingsBox.put(AppConstants.purpleTintKey, value);
     themeRevision.value++;

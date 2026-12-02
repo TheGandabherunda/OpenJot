@@ -1,17 +1,29 @@
 import 'dart:ui';
 
 class AppColors {
-  // Neutral Colors
+  // Neutral Light Palette (pure R=G=B grayscale without tint)
   static const Color lightGrey10 = Color(0xFF000000); // Black
-  static const Color lightGrey1 = Color(0xFF8E8E93);
-  static const Color lightGrey2 = Color(0xFFAEAEB2);
-  static const Color lightGrey3 = Color(0xFFC7C7CC);
-  static const Color lightGrey4 = Color(0xFFD1D1D6);
-  static const Color lightGrey5 = Color(0xFFE5E5EA);
-  static const Color lightGrey6 = Color(0xFFF2F2F7);
+  static const Color lightGrey1 = Color(0xFF8E8E8E);
+  static const Color lightGrey2 = Color(0xFFAEAEAE);
+  static const Color lightGrey3 = Color(0xFFC7C7C7);
+  static const Color lightGrey4 = Color(0xFFD1D1D1);
+  static const Color lightGrey5 = Color(0xFFE5E5E5);
+  static const Color lightGrey6 = Color(0xFFF2F2F2);
   static const Color lightGrey7 = Color(0xFFFFFFFF); // White
-  static const Color lightGrey8 = Color(0xFFF2F2F7);
+  static const Color lightGrey8 = Color(0xFFF2F2F2);
   static const Color lightGrey9 = Color(0xFFFFFFFF);
+
+  // Subtle Purple-Tinted Light Palette
+  static const Color lightPurpleGrey10 = Color(0xFF030006);
+  static const Color lightPurpleGrey1 = Color(0xFF8E8B98);
+  static const Color lightPurpleGrey2 = Color(0xFFAEABB8);
+  static const Color lightPurpleGrey3 = Color(0xFFC7C4D1);
+  static const Color lightPurpleGrey4 = Color(0xFFD2CEDC);
+  static const Color lightPurpleGrey5 = Color(0xFFE7E4F0);
+  static const Color lightPurpleGrey6 = Color(0xFFF3F1F8);
+  static const Color lightPurpleGrey7 = Color(0xFFFCFAFF);
+  static const Color lightPurpleGrey8 = Color(0xFFF3F1F8);
+  static const Color lightPurpleGrey9 = Color(0xFFFCFAFF);
 
   static const Color darkGrey10 = Color(0xFFFFFEFF); // White with purple hint
   static const Color darkGrey1 = Color(0xFF8E8E97);  // Subtle purple tint
@@ -35,6 +47,9 @@ class AppColors {
   static const Color darkNeutralGrey7 = Color(0xFF000000);
   static const Color darkNeutralGrey8 = Color(0xFF000000);
   static const Color darkNeutralGrey9 = Color(0xFF141414);
+  static const Color darkNormalNeutralGrey5 = Color(0xFF2C2C2C);
+  static const Color darkNormalNeutralGrey6 = Color(0xFF1C1C1C);
+  static const Color darkNormalNeutralGrey7 = Color(0xFF060606);
   static const Color darkPitchPurpleSurface = Color(0xFF141418);
   static const Color darkPitchPurpleElevated = Color(0xFF1F1F26);
 

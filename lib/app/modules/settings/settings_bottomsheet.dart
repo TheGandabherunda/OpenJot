@@ -545,14 +545,13 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                     value: controller.pitchBlack.value,
                     onChanged: controller.togglePitchBlack,
                   ),
-                  if (controller.pitchBlack.value)
-                    GroupedSettingsToggleRow(
-                      title: AppConstants.purpleTint.tr,
-                      icon: Icons.tonality_rounded,
-                      palette: palette,
-                      value: controller.purpleTint.value,
-                      onChanged: controller.togglePurpleTint,
-                    ),
+                  GroupedSettingsToggleRow(
+                    title: AppConstants.purpleTint.tr,
+                    icon: Icons.tonality_rounded,
+                    palette: palette,
+                    value: controller.purpleTint.value,
+                    onChanged: controller.togglePurpleTint,
+                  ),
                 ],
               ),
               SizedBox(height: 22.h),

@@ -52,6 +52,8 @@ class AppTheme {
     Color? primaryColorOverride,
     Color? secondaryColorOverride,
     Color? tertiaryColorOverride,
+    bool isPitchBlack = false,
+    bool usePurpleTint = true,
   }) {
     // Use the main shade (index 0) for primary, secondary, tertiary colors in ThemeData
     final Color defaultPrimary = getNamedColors(Brightness.light)['Indigo']!;
@@ -66,10 +68,34 @@ class AppTheme {
     final Color onSecondary = _getContrastingTextColor(secondary);
     final Color onTertiary = _getContrastingTextColor(tertiary);
 
+    final Color g1 =
+        usePurpleTint ? AppColors.lightPurpleGrey1 : AppColors.lightGrey1;
+    final Color g2 =
+        usePurpleTint ? AppColors.lightPurpleGrey2 : AppColors.lightGrey2;
+    final Color g3 =
+        usePurpleTint ? AppColors.lightPurpleGrey3 : AppColors.lightGrey3;
+    final Color g4 =
+        usePurpleTint ? AppColors.lightPurpleGrey4 : AppColors.lightGrey4;
+    final Color g5 =
+        usePurpleTint ? AppColors.lightPurpleGrey5 : AppColors.lightGrey5;
+    final Color g6 =
+        usePurpleTint ? AppColors.lightPurpleGrey6 : AppColors.lightGrey6;
+    final Color g7 = isPitchBlack
+        ? AppColors.lightGrey7
+        : (usePurpleTint ? AppColors.lightPurpleGrey7 : AppColors.lightGrey7);
+    final Color g8 =
+        usePurpleTint ? AppColors.lightPurpleGrey8 : AppColors.lightGrey8;
+    final Color g9 = isPitchBlack
+        ? AppColors.lightGrey9
+        : (usePurpleTint ? AppColors.lightPurpleGrey9 : AppColors.lightGrey9);
+    final Color g10 = isPitchBlack
+        ? AppColors.lightGrey10
+        : (usePurpleTint ? AppColors.lightPurpleGrey10 : AppColors.lightGrey10);
+
     // Define the default text theme with OpenRunde font
     final TextTheme baseTextTheme = const TextTheme().apply(
-      bodyColor: AppColors.lightGrey10,
-      displayColor: AppColors.lightGrey10,
+      bodyColor: g10,
+      displayColor: g10,
       fontFamily: 'OpenRunde', // Apply OpenRunde as the default font
     );
 
@@ -77,7 +103,7 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       primaryColor: primary,
-      scaffoldBackgroundColor: AppColors.lightGrey7,
+      scaffoldBackgroundColor: g7,
       colorScheme: ColorScheme.light(
         primary: primary,
         onPrimary: onPrimary,
@@ -85,15 +111,15 @@ class AppTheme {
         onSecondary: onSecondary,
         tertiary: tertiary,
         onTertiary: onTertiary,
-        surface: AppColors.lightGrey7,
-        background: AppColors.lightGrey7,
+        surface: g7,
+        background: g7,
         error: AppColors.lightError,
         onError: _getContrastingTextColor(AppColors.lightError),
         surfaceTint: primary,
       ),
       textTheme: baseTextTheme,
       // Use the baseTextTheme with OpenRunde
-      iconTheme: const IconThemeData(color: AppColors.lightGrey10),
+      iconTheme: IconThemeData(color: g10),
       appBarTheme: AppBarTheme(
         color: primary,
         foregroundColor: onPrimary,
@@ -114,7 +140,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.lightGrey6,
+        fillColor: g6,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
@@ -140,7 +166,7 @@ class AppTheme {
           horizontal: 16,
         ),
         hintStyle: baseTextTheme.bodyMedium?.copyWith(
-          color: AppColors.lightGrey1,
+          color: g1,
         ),
         // Apply font to hint text
         labelStyle: baseTextTheme.bodyMedium?.copyWith(
@@ -168,7 +194,7 @@ class AppTheme {
       // Card Theme - Changed to CardThemeData
       cardTheme: CardThemeData(
         // Changed from CardTheme to CardThemeData
-        color: AppColors.lightGrey7,
+        color: g7,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
@@ -180,16 +206,16 @@ class AppTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[
         AppThemeColors(
-          grey1: AppColors.lightGrey1,
-          grey2: AppColors.lightGrey2,
-          grey3: AppColors.lightGrey3,
-          grey4: AppColors.lightGrey4,
-          grey5: AppColors.lightGrey5,
-          grey6: AppColors.lightGrey6,
-          grey7: AppColors.lightGrey7,
-          grey8: AppColors.lightGrey8,
-          grey9: AppColors.lightGrey9,
-          grey10: AppColors.lightGrey10,
+          grey1: g1,
+          grey2: g2,
+          grey3: g3,
+          grey4: g4,
+          grey5: g5,
+          grey6: g6,
+          grey7: g7,
+          grey8: g8,
+          grey9: g9,
+          grey10: g10,
           primary: primary,
           onPrimary: onPrimary,
           secondary: secondary,
@@ -223,7 +249,7 @@ class AppTheme {
     Color? secondaryColorOverride,
     Color? tertiaryColorOverride,
     bool isPitchBlack = false,
-    bool usePurpleTint = false,
+    bool usePurpleTint = true,
   }) {
     // Use the main shade (index 0) for primary, secondary, tertiary colors in ThemeData
     final Color defaultPrimary = getNamedColors(Brightness.dark)['Indigo']!;
@@ -271,6 +297,17 @@ class AppTheme {
       g8 = const Color(0xFF000000);
       g9 = AppColors.darkPitchPurpleSurface;
       g10 = AppColors.darkGrey10;
+    } else if (!usePurpleTint) {
+      g1 = AppColors.darkNeutralGrey1;
+      g2 = AppColors.darkNeutralGrey2;
+      g3 = AppColors.darkNeutralGrey3;
+      g4 = AppColors.darkNeutralGrey4;
+      g5 = AppColors.darkNormalNeutralGrey5;
+      g6 = AppColors.darkNormalNeutralGrey6;
+      g7 = AppColors.darkNormalNeutralGrey7;
+      g8 = AppColors.darkNormalNeutralGrey7;
+      g9 = AppColors.darkNormalNeutralGrey6;
+      g10 = AppColors.darkNeutralGrey10;
     } else {
       g1 = AppColors.darkGrey1;
       g2 = AppColors.darkGrey2;

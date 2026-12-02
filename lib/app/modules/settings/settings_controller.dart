@@ -33,7 +33,7 @@ class SettingsScreenController extends GetxController {
   var reminderTimes = <TimeOfDay>[].obs;
   var theme = AppConstants.themeSystem.obs;
   var pitchBlack = false.obs;
-  var purpleTint = false.obs;
+  var purpleTint = true.obs;
   var appLock = false.obs;
   var dbEncryption = false.obs;
   var biometricUnlock = false.obs;

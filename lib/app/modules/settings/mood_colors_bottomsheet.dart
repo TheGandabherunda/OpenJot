@@ -51,7 +51,7 @@ class _MoodEditorTheme {
     required AppThemeColors colors,
     required bool isDark,
     required bool isPitchBlack,
-    bool usePurpleTint = false,
+    bool usePurpleTint = true,
   }) {
     final washAccent = moodColors[0];
     final washNormal = moodColors[1];
@@ -99,8 +99,11 @@ class _MoodEditorTheme {
     // Light Mode — neutral sheet canvas; spotlight blends bright centerColor
     // and deeper washNormal/outerColor from the Write Journal palette.
     final baseBg = isPitchBlack ? Colors.white : colors.grey6;
+    final lightCardBase = usePurpleTint
+        ? const Color(0xFFF3F1F8)
+        : const Color(0xFFF2F2F2);
     final containerBg = isPitchBlack
-        ? Color.lerp(const Color(0xFFF3F3F7), washNormal, 0.10)!
+        ? Color.lerp(lightCardBase, washNormal, 0.10)!
         : Color.lerp(Colors.white, outerColor, 0.72)!;
     final activePill = isPitchBlack
         ? Colors.white
@@ -632,7 +635,7 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
         ? Get.find<SettingsScreenController>()
         : null;
     final isPitchBlack = settingsCtrl?.pitchBlack.value ?? false;
-    final usePurpleTint = settingsCtrl?.purpleTint.value ?? false;
+    final usePurpleTint = settingsCtrl?.purpleTint.value ?? true;
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 

@@ -24,59 +24,102 @@ void main() {
     );
   }
 
-  group('Pitch Black & Purple Tint theme', () {
-    test('darkTheme uses pure R=G=B neutral black/grays when purpleTint is false',
+  group('Purple Tint & Pitch Black theme across Light/Dark & Normal/PitchBlack', () {
+    test('darkTheme defaults to Purple Tint ON in both normal and pitch black', () {
+      final normalDefault = AppTheme.darkTheme();
+      final pitchDefault = AppTheme.darkTheme(isPitchBlack: true);
+
+      expect(
+        normalDefault.extension<AppThemeColors>()!.grey6,
+        equals(AppColors.darkGrey6),
+      );
+      expect(
+        pitchDefault.extension<AppThemeColors>()!.grey6,
+        equals(AppColors.darkPitchPurpleSurface),
+      );
+      expect(
+        pitchDefault.extension<AppThemeColors>()!.grey10,
+        equals(AppColors.darkGrey10),
+      );
+    });
+
+    test('darkTheme uses pure R=G=B neutral grayscale when purpleTint is false',
         () {
-      final pureDark =
-          AppTheme.darkTheme(isPitchBlack: true, usePurpleTint: false);
-      final colors = pureDark.extension<AppThemeColors>()!;
+      for (final isPitchBlack in [false, true]) {
+        final pureDark = AppTheme.darkTheme(
+          isPitchBlack: isPitchBlack,
+          usePurpleTint: false,
+        );
+        final colors = pureDark.extension<AppThemeColors>()!;
 
-      expect(pureDark.scaffoldBackgroundColor, equals(Colors.black));
-      expect(colors.grey7, equals(Colors.black));
-      expect(colors.grey6, equals(AppColors.darkNeutralGrey6));
-      expect(colors.grey10, equals(Colors.white));
-
-      for (final c in [
-        colors.grey1,
-        colors.grey2,
-        colors.grey3,
-        colors.grey4,
-        colors.grey5,
-        colors.grey6,
-        colors.grey7,
-        colors.grey10,
-      ]) {
-        expect(c.r, equals(c.g), reason: 'Expected neutral grayscale color $c');
-        expect(c.g, equals(c.b), reason: 'Expected neutral grayscale color $c');
+        expect(
+          pureDark.scaffoldBackgroundColor,
+          equals(isPitchBlack ? Colors.black : AppColors.darkNormalNeutralGrey7),
+        );
+        for (final c in [
+          colors.grey1,
+          colors.grey2,
+          colors.grey3,
+          colors.grey4,
+          colors.grey5,
+          colors.grey6,
+          colors.grey7,
+          colors.grey10,
+        ]) {
+          expect(c.r, equals(c.g), reason: 'Expected neutral grayscale color $c');
+          expect(c.g, equals(c.b), reason: 'Expected neutral grayscale color $c');
+        }
       }
     });
 
-    test('darkTheme applies purple-tinted surfaces when purpleTint is true', () {
-      final tintedDark =
-          AppTheme.darkTheme(isPitchBlack: true, usePurpleTint: true);
-      final colors = tintedDark.extension<AppThemeColors>()!;
+    test('lightTheme switches cleanly between subtle purple tint and pure R=G=B neutral grays',
+        () {
+      final defaultLight = AppTheme.lightTheme();
+      expect(
+        defaultLight.extension<AppThemeColors>()!.grey6,
+        equals(AppColors.lightPurpleGrey6),
+      );
 
-      expect(tintedDark.scaffoldBackgroundColor, equals(Colors.black));
-      expect(colors.grey6, equals(AppColors.darkPitchPurpleSurface));
-      expect(colors.grey5, equals(AppColors.darkPitchPurpleElevated));
-      expect(colors.grey10, equals(AppColors.darkGrey10));
+      for (final isPitchBlack in [false, true]) {
+        final pureLight = AppTheme.lightTheme(
+          isPitchBlack: isPitchBlack,
+          usePurpleTint: false,
+        );
+        final colors = pureLight.extension<AppThemeColors>()!;
+        expect(colors.grey7, equals(Colors.white));
+        for (final c in [
+          colors.grey1,
+          colors.grey2,
+          colors.grey3,
+          colors.grey4,
+          colors.grey5,
+          colors.grey6,
+          colors.grey7,
+          colors.grey10,
+        ]) {
+          expect(c.r, equals(c.g), reason: 'Expected neutral grayscale color $c');
+          expect(c.g, equals(c.b), reason: 'Expected neutral grayscale color $c');
+        }
+      }
     });
 
-    testWidgets('GroupedSettingsPalette switches cleanly between pure black and purple tint',
+    testWidgets('GroupedSettingsPalette switches cleanly between pure neutral and purple tint in Light and Dark',
         (tester) async {
-      late GroupedSettingsPalette purePalette;
-      late GroupedSettingsPalette tintedPalette;
+      late GroupedSettingsPalette darkPurePalette;
+      late GroupedSettingsPalette darkTintedPalette;
+      late GroupedSettingsPalette lightPurePalette;
+      late GroupedSettingsPalette lightTintedPalette;
 
       await tester.pumpWidget(
         wrapWidget(
           Builder(
             builder: (context) {
-              purePalette = GroupedSettingsPalette.resolve(
+              darkPurePalette = GroupedSettingsPalette.resolve(
                 context,
                 isPitchBlack: true,
                 usePurpleTint: false,
               );
-              tintedPalette = GroupedSettingsPalette.resolve(
+              darkTintedPalette = GroupedSettingsPalette.resolve(
                 context,
                 isPitchBlack: true,
                 usePurpleTint: true,
@@ -88,13 +131,42 @@ void main() {
         ),
       );
 
-      expect(purePalette.sheetBackground, equals(Colors.black));
-      expect(purePalette.cardBackground, equals(const Color(0xFF141414)));
-      expect(purePalette.primaryText, equals(Colors.white));
+      expect(darkPurePalette.sheetBackground, equals(Colors.black));
+      expect(darkPurePalette.cardBackground, equals(const Color(0xFF141414)));
+      expect(darkPurePalette.primaryText, equals(Colors.white));
 
-      expect(tintedPalette.sheetBackground, equals(Colors.black));
-      expect(tintedPalette.cardBackground, equals(const Color(0xFF141418)));
-      expect(tintedPalette.controlTrack, equals(const Color(0xFF1F1F26)));
+      expect(darkTintedPalette.sheetBackground, equals(Colors.black));
+      expect(darkTintedPalette.cardBackground, equals(const Color(0xFF141418)));
+      expect(darkTintedPalette.controlTrack, equals(const Color(0xFF1F1F26)));
+
+      await tester.pumpWidget(
+        KeyedSubtree(
+          key: const ValueKey('light'),
+          child: wrapWidget(
+            Builder(
+              builder: (context) {
+                lightPurePalette = GroupedSettingsPalette.resolve(
+                  context,
+                  isPitchBlack: false,
+                  usePurpleTint: false,
+                );
+                lightTintedPalette = GroupedSettingsPalette.resolve(
+                  context,
+                  isPitchBlack: false,
+                  usePurpleTint: true,
+                );
+                return const SizedBox.shrink();
+              },
+            ),
+            theme: AppTheme.lightTheme(usePurpleTint: false),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(lightPurePalette.sheetBackground, equals(AppColors.lightGrey6));
+      expect(lightTintedPalette.badgeIcon, equals(const Color(0xFF1C1C24)));
+      expect(lightPurePalette.badgeIcon, equals(const Color(0xFF1C1C1C)));
     });
   });
 
@@ -156,6 +228,45 @@ void main() {
       );
       await tester.pump();
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'Home top blur Obx reads reactive entries unconditionally when unscrolled',
+        (tester) async {
+      final isScrolled = ValueNotifier<bool>(false);
+      addTearDown(isScrolled.dispose);
+      final entries = <String>[].obs;
+
+      await tester.pumpWidget(
+        wrapWidget(
+          SizedBox(
+            width: 300,
+            height: 120,
+            child: Obx(() {
+              final hasEntries = entries.isNotEmpty;
+              return ValueListenableBuilder<bool>(
+                valueListenable: isScrolled,
+                builder: (context, scrolled, _) {
+                  return ProgressiveEdgeBlur(
+                    edge: ProgressiveBlurEdge.top,
+                    tint: const Color(0x47030006),
+                    enabled: scrolled && hasEntries,
+                  );
+                },
+              );
+            }),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+
+      entries.add('entry-1');
+      isScrolled.value = true;
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
     });
   });
 }

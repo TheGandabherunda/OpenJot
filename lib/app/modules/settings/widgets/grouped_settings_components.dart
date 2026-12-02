@@ -56,7 +56,7 @@ class GroupedSettingsPalette {
   factory GroupedSettingsPalette.resolve(
     BuildContext context, {
     required bool isPitchBlack,
-    bool usePurpleTint = false,
+    bool usePurpleTint = true,
   }) {
     final appColors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -88,7 +88,9 @@ class GroupedSettingsPalette {
               : const Color(0xFF343434),
           controlBorder: Colors.white.withValues(alpha: 0.08),
           switchInactiveTrack: Colors.white.withValues(alpha: 0.18),
-          badgeFill: const Color(0xFF262626),
+          badgeFill: usePurpleTint
+              ? const Color(0xFF26262C)
+              : const Color(0xFF262626),
           badgeIcon: neutralText,
           isDark: true,
           isPitchBlack: true,
@@ -118,25 +120,32 @@ class GroupedSettingsPalette {
       );
     }
 
+    final lightActiveInk =
+        usePurpleTint ? const Color(0xFF1C1C24) : const Color(0xFF1C1C1C);
+
     if (isPitchBlack) {
       return GroupedSettingsPalette(
         sheetBackground: Colors.white,
-        cardBackground: const Color(0xFFF2F2F7),
+        cardBackground:
+            usePurpleTint ? const Color(0xFFF3F1F8) : const Color(0xFFF2F2F2),
         cardHighlight: Colors.black.withValues(alpha: 0.04),
         cardBorder: BorderSide.none,
         divider: Colors.black.withValues(alpha: 0.08),
         primary: appColors.primary,
-        switchActiveTrack: const Color(0xFF1C1C1E),
+        switchActiveTrack: lightActiveInk,
         switchActiveThumb: Colors.white,
         focusBorder: const Color(0xFF007AFF),
         primaryText: appColors.grey10,
         secondaryText: appColors.grey1,
-        controlTrack: const Color(0xFFE5E5EA),
+        controlTrack:
+            usePurpleTint ? const Color(0xFFE7E4F0) : const Color(0xFFE5E5E5),
         controlThumb: Colors.white,
         controlBorder: Colors.black.withValues(alpha: 0.06),
-        switchInactiveTrack: const Color(0xFFC7C7CC),
-        badgeFill: const Color(0xFFE3E3EA),
-        badgeIcon: const Color(0xFF1C1C1E),
+        switchInactiveTrack:
+            usePurpleTint ? const Color(0xFFC7C4D1) : const Color(0xFFC7C7C7),
+        badgeFill:
+            usePurpleTint ? const Color(0xFFE4E0EE) : const Color(0xFFE5E5E5),
+        badgeIcon: lightActiveInk,
         isDark: false,
         isPitchBlack: true,
       );
@@ -149,7 +158,7 @@ class GroupedSettingsPalette {
       cardBorder: BorderSide.none,
       divider: Colors.black.withValues(alpha: 0.08),
       primary: appColors.primary,
-      switchActiveTrack: const Color(0xFF1C1C1E),
+      switchActiveTrack: lightActiveInk,
       switchActiveThumb: Colors.white,
       focusBorder: const Color(0xFF007AFF),
       primaryText: appColors.grey10,
@@ -159,7 +168,7 @@ class GroupedSettingsPalette {
       controlBorder: Colors.black.withValues(alpha: 0.05),
       switchInactiveTrack: appColors.grey4,
       badgeFill: appColors.grey6,
-      badgeIcon: const Color(0xFF1C1C1E),
+      badgeIcon: lightActiveInk,
       isDark: false,
       isPitchBlack: false,
     );

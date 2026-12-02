@@ -84,7 +84,7 @@ class _AboutScreenState extends State<AboutScreen> {
     final palette = GroupedSettingsPalette.resolve(
       context,
       isPitchBlack: settingsCtrl?.pitchBlack.value ?? false,
-      usePurpleTint: settingsCtrl?.purpleTint.value ?? false,
+      usePurpleTint: settingsCtrl?.purpleTint.value ?? true,
     );
 
     final features = <String>[

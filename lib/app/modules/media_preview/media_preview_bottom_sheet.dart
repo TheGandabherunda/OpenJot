@@ -176,9 +176,9 @@ class MediaPreviewBottomSheetState extends State<MediaPreviewBottomSheet> {
     if (item.kind == MediaPreviewKind.recording) {
       final isDark = Theme.of(context).brightness == Brightness.dark;
       final hive = Get.isRegistered<HiveService>() ? Get.find<HiveService>() : null;
-      final useNeutral = (hive?.pitchBlack ?? false) && !(hive?.purpleTint ?? false);
+      final usePurpleTint = hive?.purpleTint ?? true;
       return isDark
-          ? (useNeutral
+          ? (!usePurpleTint
               ? const [Color(0xFF141414), Color(0xFF080808)]
               : const [Color(0xFF1C1C24), Color(0xFF0A0A0F)])
           : const [Color(0xFFFFFFFF), Color(0xFFF2F2F7)];

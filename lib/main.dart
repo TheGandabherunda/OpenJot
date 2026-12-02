@@ -168,7 +168,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           debugShowCheckedModeBanner: false,
           initialRoute: widget.initialRoute,
           getPages: AppPages.routes,
-          theme: AppTheme.lightTheme(),
+          theme: AppTheme.lightTheme(
+            isPitchBlack: hiveService.pitchBlack,
+            usePurpleTint: hiveService.purpleTint,
+          ),
           darkTheme: AppTheme.darkTheme(
             isPitchBlack: hiveService.pitchBlack,
             usePurpleTint: hiveService.purpleTint,

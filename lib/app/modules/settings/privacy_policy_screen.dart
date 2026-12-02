@@ -21,7 +21,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
     final palette = GroupedSettingsPalette.resolve(
       context,
       isPitchBlack: settingsCtrl?.pitchBlack.value ?? false,
-      usePurpleTint: settingsCtrl?.purpleTint.value ?? false,
+      usePurpleTint: settingsCtrl?.purpleTint.value ?? true,
     );
 
     return SettingsDetailScaffold(
