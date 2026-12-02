@@ -2,9 +2,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants.dart';
 import '../../../core/theme.dart';
+import '../../../utils/custom_toast.dart';
 
 /// Semantic palette tokens resolved for Light, Dark, and Pitch Black modes.
 class GroupedSettingsPalette {
@@ -63,10 +66,7 @@ class GroupedSettingsPalette {
           sheetBackground: Colors.black,
           cardBackground: const Color(0xFF141418),
           cardHighlight: Colors.white.withValues(alpha: 0.06),
-          cardBorder: BorderSide(
-            color: Colors.white.withValues(alpha: 0.08),
-            width: 0.8,
-          ),
+          cardBorder: BorderSide.none,
           divider: Colors.white.withValues(alpha: 0.09),
           primary: appColors.primary,
           switchActiveTrack: appColors.grey10,
@@ -180,12 +180,10 @@ class GroupedSettingsSection extends StatelessWidget {
       spacedChildren.add(children[i]);
       if (i < children.length - 1) {
         spacedChildren.add(
-          Padding(
-            padding: EdgeInsetsDirectional.only(start: 58.w),
-            child: Container(
-              height: 0.7,
-              color: palette.divider,
-            ),
+          Container(
+            width: double.infinity,
+            height: 0.7,
+            color: palette.divider,
           ),
         );
       }
@@ -579,4 +577,166 @@ class GroupedSettingsSegmentedTile<T extends Object> extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shared sub-page scaffold matching Settings' grouped surface, circular back
+/// button, and centered title across Info & Legal screens.
+class SettingsDetailScaffold extends StatelessWidget {
+  final String title;
+  final GroupedSettingsPalette palette;
+  final List<Widget> children;
+
+  const SettingsDetailScaffold({
+    super.key,
+    required this.title,
+    required this.palette,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: palette.sheetBackground,
+      appBar: AppBar(
+        backgroundColor: palette.sheetBackground,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        centerTitle: true,
+        leading: Padding(
+          padding: EdgeInsets.all(8.w),
+          child: Container(
+            decoration: BoxDecoration(
+              color: palette.badgeFill,
+              shape: BoxShape.circle,
+            ),
+            child: IconButton(
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.arrow_back_rounded,
+                size: 20.sp,
+                color: palette.primaryText,
+              ),
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                Navigator.of(context).pop();
+              },
+            ),
+          ),
+        ),
+        title: Text(
+          title,
+          style: TextStyle(
+            fontFamily: AppConstants.font,
+            letterSpacing: -0.2,
+            fontSize: 17.sp,
+            color: palette.primaryText,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 28.h),
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// Clean rounded card for grouped informational and legal sections.
+class SettingsInfoCard extends StatelessWidget {
+  final GroupedSettingsPalette palette;
+  final String? title;
+  final IconData? icon;
+  final String? body;
+  final Widget? child;
+
+  const SettingsInfoCard({
+    super.key,
+    required this.palette,
+    this.title,
+    this.icon,
+    this.body,
+    this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(16.w),
+      decoration: BoxDecoration(
+        color: palette.cardBackground,
+        borderRadius: BorderRadius.circular(16.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (title != null && title!.isNotEmpty) ...[
+            Row(
+              children: [
+                if (icon != null) ...[
+                  GroupedSettingsIconBadge(
+                    icon: icon!,
+                    color: palette.badgeFill,
+                    iconColor: palette.badgeIcon,
+                  ),
+                  SizedBox(width: 12.w),
+                ],
+                Expanded(
+                  child: Text(
+                    title!,
+                    style: TextStyle(
+                      fontFamily: AppConstants.font,
+                      letterSpacing: -0.25,
+                      fontSize: 16.5.sp,
+                      fontWeight: FontWeight.w600,
+                      color: palette.primaryText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (body != null || child != null) SizedBox(height: 10.h),
+          ],
+          if (body != null && body!.isNotEmpty)
+            Text(
+              body!,
+              style: TextStyle(
+                fontFamily: AppConstants.font,
+                letterSpacing: -0.15,
+                fontSize: 14.5.sp,
+                height: 1.5,
+                color: palette.secondaryText,
+              ),
+            ),
+          if (child != null) child!,
+        ],
+      ),
+    );
+  }
+}
+
+/// Launches an external [url] safely, showing a themed toast if it fails.
+Future<void> launchSettingsUrl(
+  String url, {
+  required GroupedSettingsPalette palette,
+}) async {
+  final uri = Uri.parse(url);
+  try {
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.platformDefault);
+      return;
+    }
+  } catch (_) {
+    // Handled via toast below.
+  }
+  CustomToast.showToast(
+    AppConstants.couldNotLaunchUrl.tr,
+    backgroundColor: palette.cardBackground,
+    textColor: palette.primaryText,
+  );
 }

@@ -1,103 +1,124 @@
-# <img src="assets/app_icon.svg" alt="OpenJot Logo" width="32" height="32" style="vertical-align: middle; margin-right: 8px;"> OpenJot
+<div align="center">
+  <img src="assets/app_icon.svg" alt="OpenJot Logo" width="84" height="84" />
+  <h1>OpenJot</h1>
+  <p>
+    <strong>An offline-first, open-source journaling app with a minimal UI focused on privacy, speed, and ownership.</strong>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Version-2.0.0-1C1C1E?style=flat-square" alt="Version 2.0.0" />
+    <img src="https://img.shields.io/badge/Built%20with-Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Built with Flutter" />
+    <img src="https://img.shields.io/github/license/TheGandabherunda/OpenJot?style=flat-square" alt="License" />
+    <img src="https://img.shields.io/github/issues/TheGandabherunda/OpenJot?style=flat-square" alt="GitHub Issues" />
+    <img src="https://img.shields.io/github/stars/TheGandabherunda/OpenJot?style=flat-square" alt="GitHub Stars" />
+  </p>
+  <p>
+    <a href="https://shields.rbtlog.dev/org.thegandabherunda.openjot">
+      <img src="https://shields.rbtlog.dev/simple/org.thegandabherunda.openjot" alt="RB Shield" />
+    </a>
+    <img src="https://img.shields.io/endpoint?url=https://apt.izzysoft.de/fdroid/api/v1/shield/org.thegandabherunda.openjot&label=IzzyOnDroid&style=flat-square" alt="IzzyOnDroid" />
+    <a href="https://apt.izzysoft.de/packages/org.thegandabherunda.openjot">
+      <img src="https://img.shields.io/badge/dynamic/json?url=https://dlstats.izzyondroid.org/iod-stats-collector/stats/basic/yearly/rolling.json&query=$.['org.thegandabherunda.openjot']&label=IzzyOnDroid%20yearly%20downloads&style=flat-square" alt="IzzyOnDroid yearly downloads" />
+    </a>
+  </p>
+  <p>
+    <a href="https://apt.izzysoft.de/packages/org.thegandabherunda.openjot">
+      <img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid F-Droid" width="190" />
+    </a>
+  </p>
+</div>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Built%20with-Flutter-02569B?style=flat-square&logo=flutter&logoColor=white">
-  <img src="https://img.shields.io/github/license/TheGandabherunda/OpenJot?style=flat-square">
-  <img src="https://img.shields.io/github/issues/TheGandabherunda/OpenJot?style=flat-square">
-  <img src="https://img.shields.io/github/stars/TheGandabherunda/OpenJot?style=flat-square">
-</p>
-
-<p align="center">
-  <a href="https://shields.rbtlog.dev/org.thegandabherunda.openjot">
-    <img src="https://shields.rbtlog.dev/simple/org.thegandabherunda.openjot" alt="RB shield">
-  </a>
-  <img src="https://img.shields.io/endpoint?url=https://apt.izzysoft.de/fdroid/api/v1/shield/org.thegandabherunda.openjot&label=IzzyOnDroid&style=flat-square">
-  <a href="https://apt.izzysoft.de/packages/org.thegandabherunda.openjot">
-    <img src="https://img.shields.io/badge/dynamic/json?url=https://dlstats.izzyondroid.org/iod-stats-collector/stats/basic/yearly/rolling.json&query=$.['org.thegandabherunda.openjot']&label=IzzyOnDroid%20yearly%20downloads&style=flat-square" alt="IzzyOnDroid yearly downloads">
-  </a>
-</p>
-
-<p>
-  <a href="https://apt.izzysoft.de/packages/org.thegandabherunda.openjot">
-    <img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid F-Droid" width="200">
-  </a>
-</p>
-
-**OpenJot** is an open-source journaling app built with a minimal UI, focused on privacy and simplicity.  
-Everything is stored securely on your device—never in the cloud.
+Everything you write, attach, and record stays strictly on your device—with optional AES-256-GCM encryption and encrypted offline backups.
 
 ---
 
 ## Features
 
-- **Rich Text Editor** – Create beautifully formatted journal entries with `flutter_quill`.
-- **Media Attachments** – Add images, videos, and audio recordings.
-- **Location Tagging** – Keep track of where each memory was created.
-- **Secure & Private** – Data is stored locally with AES-256-GCM encrypted Hive storage and can be protected with biometrics and encrypted backups.
-- **Export & Share** – Save or share entries as clean, well-formatted PDF files.
-- **Modern Interface** – A clean, minimal design with animated mood characters and customizable mood colors.
-- **Language Support** – Supports **55 languages** with full RTL support.
+- **Rich Text Journal Editor** – Write smoothly with formatted headings, lists, checklists, reflection prompts, and automatic draft handling via `flutter_quill`.
+- **Rich Media Attachments** – Capture camera photos, pick gallery photos/videos, and record inline voice memos.
+- **Location Tagging & Interactive Maps** – Attach places to entries and revisit locations with `flutter_map` and OpenStreetMap.
+- **Expressive Animated Moods** – Track your state of mind with 7 smooth-morphing vector mood characters, customizable mood color themes, and mood-washed cards.
+- **Insights, Calendar & Search** – Browse yearly entry histograms, standard/media/mood calendars, *On This Day* reminders, mood timelines, and full-text filters.
+- **Strong On-Device Security** – Encrypt your local Hive database with **AES-256-GCM**, derive keys via **PBKDF2-HMAC-SHA256**, enable biometric quick-unlock or PIN app lock, and export/restore password-protected `.openjot` backups.
+- **PDF Export & Migration** – Export journal entries to clean PDF files and import existing journals from **Daily You**.
+- **Themes & 55 Languages** – Light, Dark, and Pitch Black modes alongside **55 bundled languages** with full **RTL** layout support.
 
 ---
 
 ## Screenshots
 
-<div style="display: flex; overflow-x: auto; gap: 16px; padding: 16px;">
-  <img src="screenshots/1.png" width="220" />
-  <img src="screenshots/2.png" width="220" />
-  <img src="screenshots/3.png" width="220" />
-  <img src="screenshots/4.png" width="220" />
-  <img src="screenshots/5.png" width="220" />
-  <img src="screenshots/6.png" width="220" />
+<div align="center">
+  <table>
+    <tr>
+      <td align="center"><img src="screenshots/1.png" width="230" alt="OpenJot screenshot 1" /></td>
+      <td align="center"><img src="screenshots/2.png" width="230" alt="OpenJot screenshot 2" /></td>
+      <td align="center"><img src="screenshots/3.png" width="230" alt="OpenJot screenshot 3" /></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="screenshots/4.png" width="230" alt="OpenJot screenshot 4" /></td>
+      <td align="center"><img src="screenshots/5.png" width="230" alt="OpenJot screenshot 5" /></td>
+      <td align="center"><img src="screenshots/6.png" width="230" alt="OpenJot screenshot 6" /></td>
+    </tr>
+  </table>
 </div>
 
 ---
 
 ## Privacy
 
-OpenJot has a **strict no data collection policy**.  
-Your journal entries, media, and preferences remain **only on your device**.  
-No servers. No analytics. No compromise.
+OpenJot enforces a **strict no-data-collection policy**:
+
+- Your journal entries, media attachments, encryption keys, and preferences remain **exclusively on your device**.
+- No user accounts, cloud sync servers, analytics SDKs, or ad trackers.
+- Read the full [Privacy Policy](docs/privacy_policy.html).
 
 ---
 
 ## Technology Stack
 
-- **Flutter** – Cross-platform framework
-- **Dart** – Programming language
-- **GetX** – State management and routing
-- **Hive** – Lightweight and secure local NoSQL database
-- **flutter_quill** – Rich text editor
-- **flutter_map** – Mapping and location visualization (using **OpenStreetMap**)
+| Layer | Libraries & Tools |
+| :--- | :--- |
+| **Framework & Language** | Flutter & Dart |
+| **State & Navigation** | GetX (`get`) |
+| **Storage & Database** | Hive (`hive`, `hive_flutter`) & SQLite import (`sqflite`) |
+| **Security & Crypto** | `pointycastle` (AES-256-GCM & PBKDF2-HMAC-SHA256), `flutter_secure_storage`, `local_auth` |
+| **Editor & Export** | `flutter_quill`, `markdown_quill`, `pdf`, `printing` |
+| **Maps & Media** | `flutter_map`, `latlong2` (OpenStreetMap), `camera`, `photo_manager`, `record`, `audioplayers`, `video_player` |
 
 ---
 
 ## Getting Started
 
-1. Download the latest APK from the [Releases Page](https://github.com/TheGandabherunda/OpenJot/releases).
-2. Install it on your Android device.
-3. Open **OpenJot** and start writing.
+### Option 1: Install Prebuilt APK
+1. Download the latest APK from [GitHub Releases](https://github.com/TheGandabherunda/OpenJot/releases) or install via [IzzyOnDroid](https://apt.izzysoft.de/packages/org.thegandabherunda.openjot).
+2. Install it on your Android device and start writing.
+
+### Option 2: Build from Source
+```bash
+git clone https://github.com/TheGandabherunda/OpenJot.git
+cd OpenJot
+flutter pub get
+flutter run
+```
 
 ---
 
 ## Contributing
 
-Contributions are welcome.  
-You can:
-- Report issues
-- Suggest new features
-- Submit pull requests
+Contributions are always welcome! You can:
+- [Report bugs or request features](https://github.com/TheGandabherunda/OpenJot/issues)
+- [Join discussions & share feedback](https://github.com/TheGandabherunda/OpenJot/discussions/15)
+- Submit pull requests against the repository
 
 ---
 
 ## License
 
-This project is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+This project is licensed under the [Apache License 2.0](LICENSE.txt).
 
 ---
 
 ## Credits
 
-Built with **Flutter, GetX, Hive, flutter_quill, flutter_map**, and the open-source community.  
+Built with **Flutter, GetX, Hive, PointyCastle, flutter_quill, flutter_map**, and the open-source community.  
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.  
 Made with care to protect your privacy.

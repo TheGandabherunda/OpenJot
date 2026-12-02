@@ -1,240 +1,172 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:open_jot/app/core/constants.dart';
+import 'package:open_jot/app/modules/settings/settings_controller.dart';
+import 'package:open_jot/app/modules/settings/widgets/grouped_settings_components.dart';
 
 class TermsAndConditionsScreen extends StatelessWidget {
   const TermsAndConditionsScreen({super.key});
 
+  static const List<String> _thirdPartyLibraries = [
+    'archive',
+    'audioplayers',
+    'camera',
+    'device_info_plus',
+    'file_picker',
+    'flutter_local_notifications',
+    'flutter_map',
+    'flutter_quill',
+    'flutter_screenutil',
+    'flutter_secure_storage',
+    'flutter_staggered_grid_view',
+    'flutter_svg',
+    'flutter_timezone',
+    'get',
+    'get_thumbnail_video',
+    'hive',
+    'hive_flutter',
+    'intl',
+    'latlong2',
+    'local_auth',
+    'markdown_quill',
+    'modal_bottom_sheet',
+    'package_info_plus',
+    'palette_generator',
+    'path',
+    'path_provider',
+    'pdf',
+    'permission_handler',
+    'photo_manager',
+    'photo_manager_image_provider',
+    'pointycastle',
+    'printing',
+    'record',
+    'shimmer',
+    'smooth_corner',
+    'sqflite',
+    'timezone',
+    'url_launcher',
+    'uuid',
+    'video_player',
+  ];
+
   @override
   Widget build(BuildContext context) {
-    final appColors = Theme.of(context).colorScheme;
+    final isPitchBlack = Get.isRegistered<SettingsScreenController>() &&
+        Get.find<SettingsScreenController>().pitchBlack.value;
+    final palette = GroupedSettingsPalette.resolve(
+      context,
+      isPitchBlack: isPitchBlack,
+    );
 
-    // List of third-party libraries from pubspec.yaml
-    final List<String> thirdPartyLibraries = [
-      // --- STATE MANAGEMENT & ROUTING ---
-      'get',
-
-      // --- LOCAL STORAGE ---
-      'hive',
-      'hive_flutter',
-      'sqflite',
-      'markdown_quill',
-
-      // --- UI & UX ---
-      'flutter_quill',
-      'flutter_screenutil',
-      'flutter_staggered_grid_view',
-      'flutter_svg',
-      'modal_bottom_sheet',
-      'shimmer',
-      'smooth_corner',
-
-      // --- MEDIA & FILE HANDLING ---
-      'archive',
-      'audioplayers',
-      'camera',
-      'file_picker',
-      'pdf',
-      'permission_handler',
-      'photo_manager',
-      'photo_manager_image_provider',
-      'printing',
-      'record',
-      'video_player',
-      'get_thumbnail_video',
-
-      // --- LOCATION & MAPS ---
-      'flutter_map',
-      'latlong2',
-
-      // --- NOTIFICATIONS ---
-      'flutter_local_notifications',
-      'flutter_timezone',
-      'timezone',
-
-      // --- AUTHENTICATION ---
-      'local_auth',
-
-      // --- UTILITIES ---
-      'device_info_plus',
-      'intl',
-      'package_info_plus',
-      'palette_generator',
-      'path',
-      'path_provider',
-      'url_launcher',
-      'uuid',
-      'pointycastle',
-      'flutter_secure_storage',
-    ];
-
-    return Scaffold(
-      backgroundColor: appColors.surface,
-      appBar: AppBar(
-        backgroundColor: appColors.surface,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back_rounded,
-              size: 24, color: appColors.primary),
-          onPressed: () {
-            HapticFeedback.lightImpact();
-            Get.back();
-          },
+    return SettingsDetailScaffold(
+      title: AppConstants.termsNConditions.tr,
+      palette: palette,
+      children: [
+        SettingsInfoCard(
+          palette: palette,
+          body: AppConstants.termsIntro.tr,
         ),
-        title: Text(
-          AppConstants.termsNConditions.tr,
-          style: TextStyle(
-            fontFamily: AppConstants.font,
-            letterSpacing: -0.2,
-            fontSize: 24,
-            height: 1.3,
-            color: appColors.onSurface,
-            fontWeight: FontWeight.w600,
-          ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.verified_user_rounded,
+          title: AppConstants.termsSectionDataPrivacy.tr,
+          body: AppConstants.termsSectionDataPrivacyBody.tr,
         ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppConstants.termsIntro.tr,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontStyle: FontStyle.italic,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            SectionTitle(title: AppConstants.termsSectionDataPrivacy.tr),
-            const SizedBox(height: 12),
-            Text(
-              AppConstants.termsSectionDataPrivacyBody.tr,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            SectionTitle(title: AppConstants.termsSectionUserContent.tr),
-            const SizedBox(height: 12),
-            Text(
-              AppConstants.termsSectionUserContentBody.tr,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            SectionTitle(title: AppConstants.termsSectionDisclaimer.tr),
-            const SizedBox(height: 12),
-            Text(
-              AppConstants.termsSectionDisclaimerBody.tr,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            SectionTitle(title: AppConstants.termsSectionLiability.tr),
-            const SizedBox(height: 12),
-            Text(
-              AppConstants.termsSectionLiabilityBody.tr,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            SectionTitle(title: AppConstants.termsSectionThirdParty.tr),
-            const SizedBox(height: 12),
-            Text(
-              AppConstants.termsSectionThirdPartyBody.tr,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontSize: 16,
-                fontWeight: FontWeight.w400,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: thirdPartyLibraries
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.enhanced_encryption_rounded,
+          title: 'Encryption, Keys & Backups',
+          body:
+              'If you enable database encryption or create password-protected .openjot backups, keys are derived strictly on your device using AES-256-GCM and PBKDF2-HMAC-SHA256. Because passwords are never stored externally, lost master or backup passwords cannot be recovered.',
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.edit_note_rounded,
+          title: AppConstants.termsSectionUserContent.tr,
+          body: AppConstants.termsSectionUserContentBody.tr,
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.gavel_rounded,
+          title: 'Open-Source License & Maps',
+          body:
+              'OpenJot is released under the Apache License 2.0. Optional location picking and map tiles are powered by OpenStreetMap (© OpenStreetMap contributors).',
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.info_outline_rounded,
+          title: AppConstants.termsSectionDisclaimer.tr,
+          body: AppConstants.termsSectionDisclaimerBody.tr,
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.shield_outlined,
+          title: AppConstants.termsSectionLiability.tr,
+          body: AppConstants.termsSectionLiabilityBody.tr,
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.extension_rounded,
+          title: AppConstants.termsSectionThirdParty.tr,
+          body: AppConstants.termsSectionThirdPartyBody.tr,
+          child: Padding(
+            padding: EdgeInsets.only(top: 12.h),
+            child: Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: _thirdPartyLibraries
                   .map(
-                    (library) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4.0),
-                  child: Text(
-                    '• $library',
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      letterSpacing: -0.2,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w400,
-                      color: appColors.onSurfaceVariant,
+                    (library) => Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 10.w,
+                        vertical: 5.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.badgeFill,
+                        borderRadius: BorderRadius.circular(10.r),
+                      ),
+                      child: Text(
+                        library,
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          letterSpacing: -0.1,
+                          fontSize: 12.5.sp,
+                          fontWeight: FontWeight.w500,
+                          color: palette.primaryText,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              )
+                  )
                   .toList(),
             ),
-            const SizedBox(height: 32),
-            Text(
-              'By using OpenJot, you agree to these terms and conditions. If you do not agree with any part of these terms, you must not use the application.',
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
-                fontSize: 16,
-                fontWeight: FontWeight.w500,
-                color: appColors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class SectionTitle extends StatelessWidget {
-  final String title;
-
-  const SectionTitle({super.key, required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: TextStyle(
-        fontFamily: AppConstants.font,
-        letterSpacing: -0.2,
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
-        color: Theme.of(context).colorScheme.onSurface,
-      ),
+        SizedBox(height: 18.h),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 6.w),
+          child: Text(
+            'By using OpenJot, you agree to these terms and conditions. If you do not agree with any part of these terms, please discontinue using the application.',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: AppConstants.font,
+              letterSpacing: -0.15,
+              fontSize: 13.sp,
+              height: 1.45,
+              fontWeight: FontWeight.w500,
+              color: palette.secondaryText,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -115,12 +115,7 @@ class AppAlertDialog extends StatelessWidget {
                     shape: SmoothRectangleBorder(
                       borderRadius: BorderRadius.circular(28.r),
                       smoothness: 1,
-                      side: isPitchBlack && isDark
-                          ? BorderSide(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              width: 1,
-                            )
-                          : BorderSide.none,
+                      side: BorderSide.none,
                     ),
                   ),
                   child: Column(

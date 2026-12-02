@@ -485,14 +485,25 @@ class SettingsScreenController extends GetxController {
 
   Future<void> launchURL(String url) async {
     final Uri uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(
-        uri,
-        mode: LaunchMode.platformDefault,
+    try {
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(
+          uri,
+          mode: LaunchMode.platformDefault,
+        );
+        return;
+      }
+    } catch (_) {
+      // Handled via user toast below.
+    }
+    final ctx = Get.context;
+    if (ctx != null) {
+      final colors = AppTheme.colorsOf(ctx);
+      CustomToast.showToast(
+        AppConstants.couldNotLaunchUrl.tr,
+        backgroundColor: colors.grey7,
+        textColor: colors.grey10,
       );
-    } else {
-      // ignore: avoid_print
-      print('Could not launch $url');
     }
   }
 

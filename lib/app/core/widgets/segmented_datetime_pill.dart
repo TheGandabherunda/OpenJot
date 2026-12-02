@@ -5,18 +5,22 @@ import '../constants.dart';
 import '../theme.dart';
 import '../translations/app_translations.dart';
 
-/// Two-segment header pill displaying the localized weekday+date (`EEEE, MMM d`)
-/// and time (`jm`) in the journal sheet design.
-class SegmentedDateTimePill extends StatelessWidget {
-  final DateTime dateTime;
-  final VoidCallback? onDateTap;
-  final VoidCallback? onTimeTap;
+/// Two-segment header pill displaying [leadingLabel] and [trailingLabel] with
+/// curved outer caps and subtle inner rounding matching the journal sheet header.
+class SegmentedPillPair extends StatelessWidget {
+  final String leadingLabel;
+  final String trailingLabel;
+  final VoidCallback? onLeadingTap;
+  final VoidCallback? onTrailingTap;
+  final Color? trailingTextColor;
 
-  const SegmentedDateTimePill({
+  const SegmentedPillPair({
     super.key,
-    required this.dateTime,
-    this.onDateTap,
-    this.onTimeTap,
+    required this.leadingLabel,
+    required this.trailingLabel,
+    this.onLeadingTap,
+    this.onTrailingTap,
+    this.trailingTextColor,
   });
 
   Widget _buildSegment({
@@ -57,7 +61,7 @@ class SegmentedDateTimePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final appThemeColors = AppTheme.colorsOf(context);
     final directionality = Directionality.of(context);
-    final pillTextStyle = TextStyle(
+    final baseStyle = TextStyle(
       fontSize: 13.5.sp,
       fontWeight: FontWeight.w600,
       fontFamily: AppConstants.font,
@@ -77,9 +81,9 @@ class SegmentedDateTimePill extends StatelessWidget {
               start: Radius.circular(50),
               end: Radius.circular(6),
             ).resolve(directionality),
-            onTap: onDateTap,
-            label: AppTranslations.formatDate(dateTime, 'EEEE, MMM d'),
-            textStyle: pillTextStyle,
+            onTap: onLeadingTap,
+            label: leadingLabel,
+            textStyle: baseStyle,
           ),
           SizedBox(width: 2.w),
           _buildSegment(
@@ -88,12 +92,39 @@ class SegmentedDateTimePill extends StatelessWidget {
               start: Radius.circular(6),
               end: Radius.circular(50),
             ).resolve(directionality),
-            onTap: onTimeTap,
-            label: AppTranslations.formatJm(dateTime),
-            textStyle: pillTextStyle,
+            onTap: onTrailingTap,
+            label: trailingLabel,
+            textStyle: trailingTextColor == null
+                ? baseStyle
+                : baseStyle.copyWith(color: trailingTextColor),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Two-segment header pill displaying the localized weekday+date (`EEEE, MMM d`)
+/// and time (`jm`) in the journal sheet design.
+class SegmentedDateTimePill extends StatelessWidget {
+  final DateTime dateTime;
+  final VoidCallback? onDateTap;
+  final VoidCallback? onTimeTap;
+
+  const SegmentedDateTimePill({
+    super.key,
+    required this.dateTime,
+    this.onDateTap,
+    this.onTimeTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedPillPair(
+      leadingLabel: AppTranslations.formatDate(dateTime, 'EEEE, MMM d'),
+      trailingLabel: AppTranslations.formatJm(dateTime),
+      onLeadingTap: onDateTap,
+      onTrailingTap: onTimeTap,
     );
   }
 }

@@ -4,4 +4,5 @@ abstract class Routes {
   static const APP_LOCK = '/app-lock';
   static const ABOUT = '/about';
   static const TERMS = '/terms';
+  static const PRIVACY_POLICY = '/privacy-policy';
 }

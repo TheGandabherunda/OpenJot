@@ -187,7 +187,6 @@ class _AutoDeleteDraftsTileState extends State<AutoDeleteDraftsTile> {
           decoration: BoxDecoration(
             color: palette.controlThumb,
             borderRadius: BorderRadius.circular(8.r),
-            border: Border.all(color: palette.controlBorder, width: 0.7),
           ),
           child: Icon(
             icon,
@@ -251,12 +250,12 @@ class _AutoDeleteDraftsTileState extends State<AutoDeleteDraftsTile> {
                       decoration: BoxDecoration(
                         color: palette.controlThumb,
                         borderRadius: BorderRadius.circular(8.r),
-                        border: Border.all(
-                          color: isFocused
-                              ? palette.focusBorder
-                              : palette.controlBorder,
-                          width: isFocused ? 1.3 : 0.7,
-                        ),
+                        border: isFocused
+                            ? Border.all(
+                                color: palette.focusBorder,
+                                width: 1.3,
+                              )
+                            : null,
                       ),
                       child: TextField(
                         controller: _daysController,

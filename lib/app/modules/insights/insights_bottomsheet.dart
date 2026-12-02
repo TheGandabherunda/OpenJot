@@ -19,6 +19,7 @@ import '../../utils/mood_helper.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets/journal_tile.dart';
+import '../../core/widgets/segmented_datetime_pill.dart';
 
 enum CalendarType { standard, media, mood }
 
@@ -154,6 +155,36 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
     );
   }
 
+  Widget _buildNavButton({
+    required BuildContext context,
+    required AppThemeColors colors,
+    required bool isPrevious,
+    required VoidCallback onTap,
+  }) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final iconData = isPrevious
+        ? (isRtl ? Icons.chevron_right_rounded : Icons.chevron_left_rounded)
+        : (isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 34.h,
+        height: 34.h,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: colors.grey5,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          iconData,
+          color: colors.grey10,
+          size: 20.sp,
+        ),
+      ),
+    );
+  }
+
   Widget _buildStatsSection(BuildContext context, HomeController controller) {
     final appThemeColors = AppTheme.colorsOf(context);
     return Column(
@@ -233,7 +264,7 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
     }();
 
     return Container(
-      height: 150.h,
+      height: 162.h,
       width: double.infinity,
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
@@ -242,60 +273,33 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
       ),
       child: Column(
         children: [
-          SizedBox(
-            height: 24.h,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                InkWell(
-                  onTap: () => _changeYear(-1),
-                  child: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_right
-                          : Icons.chevron_left,
-                      color: appThemeColors.grey2,
-                      size: 24.sp),
-                ),
-                RichText(
-                  text: TextSpan(
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      color: appThemeColors.grey10,
-                      letterSpacing: -0.2,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: DateFormat('yyyy').format(_selectedYearDate),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16.sp,
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' ($totalEntries ${AppConstants.entriesSuffix.tr.trim()})',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          fontSize: 12.sp,
-                          color: appThemeColors.grey2,
-                        ),
-                      ),
-                    ],
+          Row(
+            children: [
+              _buildNavButton(
+                context: context,
+                colors: appThemeColors,
+                isPrevious: true,
+                onTap: () => _changeYear(-1),
+              ),
+              Expanded(
+                child: Center(
+                  child: SegmentedPillPair(
+                    leadingLabel: DateFormat('yyyy').format(_selectedYearDate),
+                    trailingLabel:
+                        '$totalEntries ${AppConstants.entriesSuffix.tr.trim()}',
+                    trailingTextColor: appThemeColors.grey2,
                   ),
                 ),
-                InkWell(
-                  onTap: () => _changeYear(1),
-                  child: Icon(
-                      Directionality.of(context) == TextDirection.rtl
-                          ? Icons.chevron_left
-                          : Icons.chevron_right,
-                      color: appThemeColors.grey2,
-                      size: 24.sp),
-                ),
-              ],
-            ),
+              ),
+              _buildNavButton(
+                context: context,
+                colors: appThemeColors,
+                isPrevious: false,
+                onTap: () => _changeYear(1),
+              ),
+            ],
           ),
-          SizedBox(height: 8.h),
+          SizedBox(height: 10.h),
           Expanded(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -512,35 +516,27 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
           child: Column(
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  InkWell(
+                  _buildNavButton(
+                    context: context,
+                    colors: appThemeColors,
+                    isPrevious: true,
                     onTap: () => _changeMonth(-1),
-                    child: Icon(
-                        Directionality.of(context) == TextDirection.rtl
-                            ? Icons.chevron_right
-                            : Icons.chevron_left,
-                        color: appThemeColors.grey2,
-                        size: 24.sp),
                   ),
-                  Text(
-                    '${AppConstants.months[_calendarDate.month - 1].tr} ${_calendarDate.year}',
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                      color: appThemeColors.grey10,
-                      fontFamily: AppConstants.font,
-                      letterSpacing: -0.2,
+                  Expanded(
+                    child: Center(
+                      child: SegmentedPillPair(
+                        leadingLabel:
+                            AppConstants.months[_calendarDate.month - 1].tr,
+                        trailingLabel: '${_calendarDate.year}',
+                      ),
                     ),
                   ),
-                  InkWell(
+                  _buildNavButton(
+                    context: context,
+                    colors: appThemeColors,
+                    isPrevious: false,
                     onTap: () => _changeMonth(1),
-                    child: Icon(
-                        Directionality.of(context) == TextDirection.rtl
-                            ? Icons.chevron_left
-                            : Icons.chevron_right,
-                        color: appThemeColors.grey2,
-                        size: 24.sp),
                   ),
                 ],
               ),
@@ -759,8 +755,6 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
     final appThemeColors = AppTheme.colorsOf(context);
     final HomeController controller = Get.find();
 
-    final String title = AppTranslations.formatDate(widget.date, 'MMMM d');
-
     return Material(
       child: Scaffold(
         backgroundColor: appThemeColors.grey6,
@@ -768,15 +762,9 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
           backgroundColor: appThemeColors.grey6,
           elevation: 0,
           centerTitle: true,
-          title: Text(
-            title,
-            style: TextStyle(
-              color: appThemeColors.grey10,
-              fontWeight: FontWeight.w600,
-              fontSize: 17.sp,
-              fontFamily: AppConstants.font,
-              letterSpacing: -0.2,
-            ),
+          title: SegmentedPillPair(
+            leadingLabel: AppTranslations.formatDate(widget.date, 'MMMM'),
+            trailingLabel: AppTranslations.formatDate(widget.date, 'd'),
           ),
           leading: Padding(
             padding: const EdgeInsets.all(8.0),

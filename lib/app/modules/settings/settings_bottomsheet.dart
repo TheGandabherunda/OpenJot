@@ -15,6 +15,7 @@ import '../../core/theme.dart';
 import '../../utils/mood_helper.dart';
 import 'exclude_entries_bottomsheet.dart';
 import 'mood_colors_bottomsheet.dart';
+import 'privacy_policy_screen.dart';
 import 'reminders_bottomsheet.dart';
 import 'widgets/grouped_settings_components.dart';
 import 'widgets/auto_delete_drafts_tile.dart';
@@ -171,7 +172,6 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
         decoration: BoxDecoration(
           color: palette.cardBackground,
           borderRadius: BorderRadius.circular(18.r),
-          border: Border.all(color: palette.controlBorder, width: 0.8),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -582,15 +582,7 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                     title: AppConstants.privacyPolicy.tr,
                     icon: Icons.policy_rounded,
                     palette: palette,
-                    showChevron: false,
-                    trailing: Icon(
-                      Icons.open_in_new_rounded,
-                      size: 16.sp,
-                      color: palette.secondaryText.withValues(alpha: 0.72),
-                    ),
-                    onTap: () => controller.launchURL(
-                      'https://thegandabherunda.github.io/OpenJot/privacy_policy',
-                    ),
+                    onTap: () => Get.to(() => const PrivacyPolicyScreen()),
                   ),
                   GroupedSettingsRow(
                     title: AppConstants.about.tr,

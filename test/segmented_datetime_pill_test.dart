@@ -118,5 +118,46 @@ void main() {
       expect(rightRadius.topRight.x, equals(50));
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('SegmentedPillPair renders month/year and month/day cleanly in RTL',
+        (tester) async {
+      await tester.pumpWidget(
+        ScreenUtilInit(
+          designSize: const Size(390, 844),
+          minTextAdapt: true,
+          builder: (_, __) => MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const Directionality(
+              textDirection: TextDirection.rtl,
+              child: Scaffold(
+                body: Center(
+                  child: SegmentedPillPair(
+                    leadingLabel: 'December',
+                    trailingLabel: '2026',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('December'), findsOneWidget);
+      expect(find.text('2026'), findsOneWidget);
+
+      final containers = tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .toList();
+      final startRadius =
+          (containers[0].decoration! as BoxDecoration).borderRadius! as BorderRadius;
+      final endRadius =
+          (containers[1].decoration! as BoxDecoration).borderRadius! as BorderRadius;
+      expect(startRadius.topRight.x, equals(50));
+      expect(startRadius.topLeft.x, equals(6));
+      expect(endRadius.topRight.x, equals(6));
+      expect(endRadius.topLeft.x, equals(50));
+      expect(tester.takeException(), isNull);
+    });
   });
 }
