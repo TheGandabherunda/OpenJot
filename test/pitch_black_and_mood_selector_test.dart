@@ -3,8 +3,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:open_jot/app/core/colors.dart';
+import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/core/widgets/custom_slider.dart';
 import 'package:open_jot/app/core/widgets/progressive_edge_blur.dart';
+import 'package:open_jot/app/core/widgets/write_journal_toolbar.dart';
 import 'package:open_jot/app/core/widgets/write_journal_toolbar_content.dart';
 import 'package:open_jot/app/modules/settings/widgets/grouped_settings_components.dart';
 
@@ -211,6 +214,56 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+        'MoodSelectorView keeps mood unchanged while dragging and updates upon stop',
+        (tester) async {
+      tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final reportedMoods = <int?>[];
+
+      await tester.pumpWidget(
+        wrapWidget(
+          MoodSelectorView(
+            scrollController: controller,
+            initialMoodIndex: 2,
+            onMoodChanged: reportedMoods.add,
+          ),
+          theme: AppTheme.darkTheme(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text(AppConstants.slightlyUnpleasant), findsOneWidget);
+
+      final sliderBox = tester.getRect(find.byType(CustomSliderWithTooltip));
+      final gesture = await tester.startGesture(
+        Offset(sliderBox.left + (sliderBox.width * (2 / 6)), sliderBox.top + 25),
+      );
+      await tester.pump();
+      await gesture.moveBy(const Offset(160, 0));
+      await tester.pump(const Duration(milliseconds: 60));
+
+      // Still showing Slightly Unpleasant while sliding across stops.
+      expect(reportedMoods, isEmpty);
+      expect(find.text(AppConstants.slightlyUnpleasant), findsOneWidget);
+
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(reportedMoods, isNotEmpty);
+      final committed = reportedMoods.single!;
+      expect(committed, greaterThanOrEqualTo(4));
+      expect(find.text(AppConstants.moods[committed]['label']!), findsOneWidget);
+      expect(find.text(AppConstants.slightlyUnpleasant), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('ProgressiveEdgeBlur builds fallback cleanly when disabled',
         (tester) async {
       await tester.pumpWidget(
@@ -267,6 +320,53 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.byType(ErrorWidget), findsNothing);
+    });
+
+    testWidgets(
+        'WriteJournalToolbar uses primary and onPrimary colors on selected icon',
+        (tester) async {
+      final theme = AppTheme.darkTheme(isPitchBlack: true);
+      final appColors = theme.extension<AppThemeColors>()!;
+
+      await tester.pumpWidget(
+        wrapWidget(
+          WriteJournalToolbar(
+            toolbarIcons: const [
+              Icons.image_rounded,
+              Icons.sentiment_satisfied_alt_rounded,
+            ],
+            selectedToolbarIcon: Icons.sentiment_satisfied_alt_rounded,
+            isDraggableSheetActive: true,
+            onToolbarItemTap: (_) {},
+            isRtlActive: false,
+            onRtlToggle: () {},
+          ),
+          theme: theme,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final selectedIcon = tester.widget<Icon>(
+        find.byIcon(Icons.sentiment_satisfied_alt_rounded),
+      );
+      final unselectedIcon = tester.widget<Icon>(
+        find.byIcon(Icons.image_rounded),
+      );
+      expect(selectedIcon.color, equals(appColors.onPrimary));
+      expect(unselectedIcon.color, equals(appColors.grey1));
+
+      final containers = tester
+          .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+          .toList();
+      expect(containers, hasLength(2));
+      expect(
+        (containers[0].decoration! as BoxDecoration).color,
+        equals(appColors.grey5),
+      );
+      expect(
+        (containers[1].decoration! as BoxDecoration).color,
+        equals(appColors.primary),
+      );
     });
   });
 }

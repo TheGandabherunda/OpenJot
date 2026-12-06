@@ -13,6 +13,9 @@ class CustomSliderWithTooltip extends StatefulWidget {
   final double initialValue;
   final double? defaultValue;
   final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
+  final bool commitOnStop;
+  final bool markLastSelected;
   final Color activeColor;
   final Color unfocusedActiveColor;
   final Color inactiveColor;
@@ -41,6 +44,9 @@ class CustomSliderWithTooltip extends StatefulWidget {
     this.initialValue = 0.0,
     this.defaultValue,
     this.onChanged,
+    this.onChangeEnd,
+    this.commitOnStop = false,
+    this.markLastSelected = false,
     this.activeColor = const Color(0xFF141416),
     this.unfocusedActiveColor = const Color(0xFF141416),
     this.inactiveColor = const Color(0xFFEEEEF2),
@@ -82,6 +88,8 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
   bool _isInteracting = false;
   bool _hasDragStarted = false;
   int? _lastHapticCheckpoint;
+  int? _committedStopIndex;
+  int? _previousStopIndex;
 
   double get _valueSpan => widget.max - widget.min;
 
@@ -117,6 +125,10 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     _snapStartProgress = _visualProgress;
     _snapEndProgress = _visualProgress;
     _lastHapticCheckpoint = _checkpointForProgress(_visualProgress);
+    final divs = widget.divisions;
+    _committedStopIndex = (divs != null && divs > 0)
+        ? _checkpointForProgress(_visualProgress)
+        : null;
 
     _focusController = AnimationController(
       vsync: this,
@@ -145,6 +157,7 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
       final nextProgress = _valueToProgress(widget.initialValue);
       _currentSliderValue = widget.initialValue;
       _lastHapticCheckpoint = _checkpointForProgress(nextProgress);
+      _commitMarkerForProgress(nextProgress);
       _animateProgressTo(nextProgress, emitChanges: false);
     }
   }
@@ -167,10 +180,28 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     });
   }
 
-  void _animateProgressTo(double targetProgress, {required bool emitChanges}) {
+  void _commitMarkerForProgress(double progress) {
+    final divs = widget.divisions;
+    if (divs == null || divs <= 0) return;
+    final nextStop = _checkpointForProgress(progress);
+    if (_committedStopIndex != null && nextStop != _committedStopIndex) {
+      _previousStopIndex = _committedStopIndex;
+    }
+    _committedStopIndex = nextStop;
+  }
+
+  void _animateProgressTo(
+    double targetProgress, {
+    required bool emitChanges,
+    bool updateCommittedMarker = false,
+  }) {
     final clampedTarget = targetProgress.clamp(0.0, 1.0);
     _snapStartProgress = _visualProgress;
     _snapEndProgress = clampedTarget;
+
+    if (updateCommittedMarker) {
+      _commitMarkerForProgress(clampedTarget);
+    }
 
     if ((clampedTarget - _visualProgress).abs() < 0.0005) {
       _snapController.stop();
@@ -182,27 +213,44 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     }
 
     if (emitChanges) {
-      _emitValueForProgress(clampedTarget);
+      _emitValueForProgress(
+        clampedTarget,
+        triggerHaptics: !widget.commitOnStop,
+        isStopCommit: true,
+      );
     }
   }
 
-  void _emitValueForProgress(double progress, {bool triggerHaptics = false}) {
-    final newValue = _progressToValue(progress);
+  void _triggerCheckpointHapticIfNeeded(double progress) {
     final newCheckpoint = _checkpointForProgress(progress);
     final prevCheckpoint = _lastHapticCheckpoint;
-
-    if (triggerHaptics &&
-        widget.hapticOnCheckpoints &&
+    if (widget.hapticOnCheckpoints &&
         _isInteracting &&
         newCheckpoint != prevCheckpoint) {
       HapticFeedback.selectionClick();
     }
     _lastHapticCheckpoint = newCheckpoint;
+  }
+
+  void _emitValueForProgress(
+    double progress, {
+    bool triggerHaptics = false,
+    bool isStopCommit = false,
+  }) {
+    final newValue = _progressToValue(progress);
+    if (triggerHaptics) {
+      _triggerCheckpointHapticIfNeeded(progress);
+    } else {
+      _lastHapticCheckpoint = _checkpointForProgress(progress);
+    }
 
     if (newValue != _currentSliderValue) {
       _currentSliderValue = newValue;
       _lastEmittedValue = newValue;
       widget.onChanged?.call(newValue);
+    }
+    if (isStopCommit) {
+      widget.onChangeEnd?.call(newValue);
     }
   }
 
@@ -221,6 +269,16 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
   void _endInteraction() {
     if (!_isInteracting || !mounted) return;
     final bool wasDragging = _hasDragStarted;
+    if (wasDragging) {
+      final hasDivisions = widget.divisions != null && widget.divisions! > 0;
+      final target =
+          hasDivisions ? _snapProgress(_visualProgress) : _visualProgress;
+      _animateProgressTo(
+        target,
+        emitChanges: true,
+        updateCommittedMarker: true,
+      );
+    }
     _hasDragStarted = false;
     setState(() {
       _isInteracting = false;
@@ -230,9 +288,6 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
       duration: widget.animationDuration,
       curve: Curves.easeOutCubic,
     );
-    if (wasDragging && widget.divisions != null && widget.divisions! > 0) {
-      _animateProgressTo(_snapProgress(_visualProgress), emitChanges: true);
-    }
   }
 
   double _globalToProgress(
@@ -269,6 +324,10 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     TextDirection textDirection,
   ) {
     _startInteraction();
+    if (widget.commitOnStop) {
+      // Wait for release/stop before jumping visual progress or updating mood.
+      return;
+    }
     final raw = _globalToProgress(globalPosition, textDirection);
     final target = (widget.divisions != null && widget.divisions! > 0)
         ? _snapProgress(raw)
@@ -284,7 +343,35 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     }
     _lastHapticCheckpoint = newCheckpoint;
 
-    _animateProgressTo(target, emitChanges: true);
+    _animateProgressTo(
+      target,
+      emitChanges: true,
+      updateCommittedMarker: true,
+    );
+  }
+
+  void _handleTapUp(
+    Offset globalPosition,
+    TextDirection textDirection,
+  ) {
+    if (widget.commitOnStop && !_hasDragStarted) {
+      final raw = _globalToProgress(globalPosition, textDirection);
+      final target = (widget.divisions != null && widget.divisions! > 0)
+          ? _snapProgress(raw)
+          : raw;
+      final newCheckpoint = _checkpointForProgress(target);
+      if (widget.hapticOnCheckpoints &&
+          newCheckpoint != _lastHapticCheckpoint) {
+        HapticFeedback.selectionClick();
+      }
+      _lastHapticCheckpoint = newCheckpoint;
+      _animateProgressTo(
+        target,
+        emitChanges: true,
+        updateCommittedMarker: true,
+      );
+    }
+    _endInteraction();
   }
 
   void _handleDragUpdate(
@@ -297,10 +384,17 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     setState(() {
       _visualProgress = raw;
     });
-    _emitValueForProgress(raw, triggerHaptics: true);
+    if (widget.commitOnStop) {
+      _triggerCheckpointHapticIfNeeded(raw);
+    } else {
+      _emitValueForProgress(raw, triggerHaptics: true);
+    }
   }
 
   int? get _defaultStopIndex {
+    if (widget.markLastSelected) {
+      return _hasDragStarted ? _committedStopIndex : _previousStopIndex;
+    }
     final def = widget.defaultValue;
     final divs = widget.divisions;
     if (def == null || divs == null || divs <= 0) return null;
@@ -375,7 +469,10 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
           details.globalPosition,
           textDirection,
         ),
-        onTapUp: (_) => _endInteraction(),
+        onTapUp: (details) => _handleTapUp(
+          details.globalPosition,
+          textDirection,
+        ),
         onTapCancel: () {
           // Defer until gesture arena settles so horizontal drag winning does not end focus mid-drag.
           scheduleMicrotask(() {

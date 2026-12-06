@@ -36,8 +36,8 @@ class WriteJournalToolbar extends StatelessWidget {
           children: [
             for (var i = 0; i < toolbarIcons.length; i++)
               Padding(
-                padding: EdgeInsets.only(
-                  right: i < toolbarIcons.length - 1 ? 2 : 0,
+                padding: EdgeInsetsDirectional.only(
+                  end: i < toolbarIcons.length - 1 ? 2 : 0,
                 ),
                 child: _buildToolbarIcon(
                   toolbarIcons[i],
@@ -94,15 +94,16 @@ class WriteJournalToolbar extends StatelessWidget {
 
     return GestureDetector(
       onTap: () => onToolbarItemTap(icon),
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: isSelected ? appThemeColors.grey4 : appThemeColors.grey5,
+          color: isSelected ? appThemeColors.primary : appThemeColors.grey5,
           borderRadius: borderRadius,
         ),
         child: Icon(
           icon,
-          color: isSelected ? appThemeColors.primary : appThemeColors.grey1,
+          color: isSelected ? appThemeColors.onPrimary : appThemeColors.grey1,
         ),
       ),
     );

@@ -1864,9 +1864,13 @@ class MoodSelectorView extends StatefulWidget {
   State<MoodSelectorView> createState() => MoodSelectorViewState();
 }
 
-class MoodSelectorViewState extends State<MoodSelectorView> {
+class MoodSelectorViewState extends State<MoodSelectorView>
+    with SingleTickerProviderStateMixin {
   late int _currentMoodIndex;
-  late double _lastSliderValue;
+  late double _washStart;
+  late double _washEnd;
+  late double _washValue;
+  late final AnimationController _washController;
 
   static const List<Map<String, String>> _moods = AppConstants.moods;
 
@@ -1874,7 +1878,13 @@ class MoodSelectorViewState extends State<MoodSelectorView> {
   void initState() {
     super.initState();
     _currentMoodIndex = widget.initialMoodIndex ?? 3;
-    _lastSliderValue = _currentMoodIndex.toDouble();
+    _washValue = _currentMoodIndex.toDouble();
+    _washStart = _washValue;
+    _washEnd = _washValue;
+    _washController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    )..addListener(_onWashTick);
     if (widget.initialMoodIndex == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -1884,13 +1894,27 @@ class MoodSelectorViewState extends State<MoodSelectorView> {
     }
   }
 
+  void _onWashTick() {
+    final t = Curves.easeOutCubic.transform(_washController.value);
+    setState(() {
+      _washValue = _washStart + (_washEnd - _washStart) * t;
+    });
+  }
+
+  @override
+  void dispose() {
+    _washController.removeListener(_onWashTick);
+    _washController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     // Continuous mood index for fluid background wash interpolation.
-    final double displayIndex = _lastSliderValue.clamp(0.0, 6.0);
+    final double displayIndex = _washValue.clamp(0.0, 6.0);
     final int floorIndex = displayIndex.floor();
     final int ceilIndex = displayIndex.ceil();
     final double t = displayIndex - floorIndex;
@@ -2082,8 +2106,9 @@ class MoodSelectorViewState extends State<MoodSelectorView> {
                           min: 0,
                           max: 6,
                           divisions: 6,
-                          initialValue: _lastSliderValue,
-                          defaultValue: 3,
+                          initialValue: _currentMoodIndex.toDouble(),
+                          markLastSelected: true,
+                          commitOnStop: true,
                           showValueTooltip: false,
                           minLabel: AppConstants.veryUnpleasant.tr,
                           maxLabel: AppConstants.veryPleasant.tr,
@@ -2103,14 +2128,17 @@ class MoodSelectorViewState extends State<MoodSelectorView> {
                           focusedTrackHeight: 54.h,
                           unfocusedTrackHeight: 50.h,
                           onChanged: (value) {
-                            setState(() {
-                              _lastSliderValue = value;
-                              final newIndex = value.round();
-                              if (newIndex != _currentMoodIndex) {
-                                widget.onMoodChanged?.call(newIndex);
+                            final newIndex =
+                                value.round().clamp(0, _moods.length - 1);
+                            if (newIndex != _currentMoodIndex) {
+                              widget.onMoodChanged?.call(newIndex);
+                              setState(() {
                                 _currentMoodIndex = newIndex;
-                              }
-                            });
+                                _washStart = _washValue;
+                                _washEnd = newIndex.toDouble();
+                              });
+                              unawaited(_washController.forward(from: 0.0));
+                            }
                           },
                         ),
                       ),

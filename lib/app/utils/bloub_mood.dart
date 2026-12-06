@@ -74,6 +74,7 @@ class BloubPose {
   final double crossDistressWeight;
   final double angrySimmerWeight;
   final double worriedWeight;
+  final double glumWeight;
   final double baymaxWeight;
   final double happyArchWeight;
   final double sunglassesWeight;
@@ -100,6 +101,7 @@ class BloubPose {
     this.crossDistressWeight = 0.0,
     this.angrySimmerWeight = 0.0,
     this.worriedWeight = 0.0,
+    this.glumWeight = 0.0,
     this.baymaxWeight = 0.0,
     this.happyArchWeight = 0.0,
     this.sunglassesWeight = 0.0,
@@ -151,6 +153,7 @@ class BloubPose {
       crossDistressWeight: mix(a.crossDistressWeight, b.crossDistressWeight),
       angrySimmerWeight: mix(a.angrySimmerWeight, b.angrySimmerWeight),
       worriedWeight: mix(a.worriedWeight, b.worriedWeight),
+      glumWeight: mix(a.glumWeight, b.glumWeight),
       baymaxWeight: mix(a.baymaxWeight, b.baymaxWeight),
       happyArchWeight: mix(a.happyArchWeight, b.happyArchWeight),
       sunglassesWeight: mix(a.sunglassesWeight, b.sunglassesWeight),
@@ -220,13 +223,16 @@ class BloubGeometry {
     final angryRightPts = _sampleIsotropicClockwise(angryRightIso);
     final angryLeftPts = _mirrorClockwisePreservingStart(angryRightPts);
 
-    // 2: Worried tall rounded-rectangle eye + arched brow
-    final worriedIso = _buildPillIsotropicPath(
-      rx: 0.088 * capsuleAspect,
-      ry: 0.44,
-      cr: 0.048,
+    // 2: Closed droopy downward U-arches (Slightly Unpleasant - 8th emote)
+    // Centered around (0, +0.265) so endpoints sit near +0.12*hh and bottom
+    // belly reaches +0.42*hh while index 0 starts at the 12-o'clock midpoint.
+    final sadDroopIso = _buildCurvedArchIsotropicPath(
+      span: 0.265 * capsuleAspect,
+      baseY: -0.145,
+      ctrlY: 0.435,
+      halfThick: 0.084,
     );
-    final worriedPts = _sampleIsotropicClockwise(worriedIso);
+    final sadDroopPts = _sampleIsotropicClockwise(sadDroopIso);
 
     // 3: Baymax plump dot
     final baymaxIso = _buildPillIsotropicPath(
@@ -236,8 +242,13 @@ class BloubGeometry {
     );
     final baymaxPts = _sampleIsotropicClockwise(baymaxIso);
 
-    // 4: Happy smiling arch
-    final archIso = _buildHappyArchIsotropicPath();
+    // 4: Happy smiling upward arch
+    final archIso = _buildCurvedArchIsotropicPath(
+      span: 0.275 * capsuleAspect,
+      baseY: 0.13,
+      ctrlY: -0.37,
+      halfThick: 0.084,
+    );
     final archPts = _sampleIsotropicClockwise(archIso);
 
     // 5: Square cooling glass lens (proportionate to other expressions)
@@ -272,13 +283,11 @@ class BloubGeometry {
       ),
       BloubPose(
         expressionIndex: 2,
-        leftEyeContour: worriedPts,
-        rightEyeContour: worriedPts,
-        eyeCenterX: 0.34,
-        eyeCenterY: 0.14,
-        browOpacity: 1.0,
-        worriedWeight: 1.0,
-        blinkWeight: 1.0,
+        leftEyeContour: sadDroopPts,
+        rightEyeContour: sadDroopPts,
+        eyeCenterX: 0.36,
+        eyeCenterY: 0.265,
+        glumWeight: 1.0,
       ),
       BloubPose(
         expressionIndex: 3,
@@ -556,12 +565,13 @@ class BloubGeometry {
     return p;
   }
 
-  static Path _buildHappyArchIsotropicPath() {
-    // Centered around `(0, -0.09)` with moveTo at exact 12-o'clock apex.
-    const span = 0.275 * capsuleAspect;
-    const baseY = 0.13; // 0.04 - (-0.09)
-    const ctrlY = -0.37; // -0.46 - (-0.09)
-    const ht = 0.084;
+  static Path _buildCurvedArchIsotropicPath({
+    required double span,
+    required double baseY,
+    required double ctrlY,
+    required double halfThick,
+  }) {
+    final ht = halfThick;
 
     Offset centerAt(double u) {
       final t = (u + 1.0) * 0.5;
@@ -573,7 +583,7 @@ class BloubGeometry {
 
     Offset upNormal(double u) {
       final t = (u + 1.0) * 0.5;
-      const tx = 2 * span;
+      final tx = 2 * span;
       final ty = 2 * (1 - 2 * t) * (ctrlY - baseY);
       final len = math.sqrt(tx * tx + ty * ty);
       return Offset(ty / len, -tx / len);
@@ -736,13 +746,33 @@ class BloubGeometry {
         _appendAngryEyesSvg(buf, cx, cy, hw, hh);
         break;
       case 2:
-        _appendWorriedEyesSvg(buf, cx, cy, hw, hh);
+        _appendQuadraticArchEyesSvg(
+          buf,
+          cx,
+          cy,
+          hw,
+          hh,
+          eyeOffsetRatio: 0.36,
+          halfSpanRatio: 0.265,
+          baseYRatio: 0.12,
+          ctrlYRatio: 0.72,
+        );
         break;
       case 3:
         _appendBaymaxEyesSvg(buf, cx, cy, hw, hh);
         break;
       case 4:
-        _appendHappyArchEyesSvg(buf, cx, cy, hw, hh);
+        _appendQuadraticArchEyesSvg(
+          buf,
+          cx,
+          cy,
+          hw,
+          hh,
+          eyeOffsetRatio: 0.42,
+          halfSpanRatio: 0.275,
+          baseYRatio: 0.04,
+          ctrlYRatio: -0.46,
+        );
         break;
       case 5:
         _appendSunglassesSvg(buf, cx, cy, hw, hh);
@@ -810,39 +840,30 @@ class BloubGeometry {
     emitContour(rightContour, cx + eyeCenterX);
   }
 
-  static void _appendWorriedEyesSvg(
+  static void _appendQuadraticArchEyesSvg(
     StringBuffer buf,
     double cx,
     double cy,
     double hw,
-    double hh,
-  ) {
-    final rw = 0.176 * hw;
-    final rh = 0.88 * hh;
-    final rCorner = 0.048 * hh;
-    final eyeOffset = 0.34 * hw;
-    final eyeY = cy + 0.14 * hh;
-    final browSw = 0.118 * hh;
+    double hh, {
+    required double eyeOffsetRatio,
+    required double halfSpanRatio,
+    required double baseYRatio,
+    required double ctrlYRatio,
+  }) {
+    final eyeOffset = eyeOffsetRatio * hw;
+    final halfSpan = halfSpanRatio * hw;
+    final baseY = cy + baseYRatio * hh;
+    final ctrlY = cy + ctrlYRatio * hh;
+    final sw = 0.168 * hh;
 
     for (final sign in const [-1.0, 1.0]) {
       final ex = cx + sign * eyeOffset;
+      final d = 'M${_f(ex - halfSpan)} ${_f(baseY)}'
+          'Q${_f(ex)} ${_f(ctrlY)} ${_f(ex + halfSpan)} ${_f(baseY)}';
       buf.write(
-        '<rect x="${_f(ex - rw * 0.5)}" y="${_f(eyeY - rh * 0.5)}" '
-        'width="${_f(rw)}" height="${_f(rh)}" '
-        'rx="${_f(rCorner)}" ry="${_f(rCorner)}" fill="$inkHex"/>',
-      );
-
-      final bInX = cx + sign * 0.19 * hw;
-      final bInY = cy - 0.72 * hh;
-      final bCtrlX = cx + sign * 0.36 * hw;
-      final bCtrlY = cy - 0.76 * hh;
-      final bOutX = cx + sign * 0.49 * hw;
-      final bOutY = cy - 0.56 * hh;
-      final browD = 'M${_f(bInX)} ${_f(bInY)}'
-          'Q${_f(bCtrlX)} ${_f(bCtrlY)} ${_f(bOutX)} ${_f(bOutY)}';
-      buf.write(
-        '<path d="$browD" fill="none" stroke="$inkHex" '
-        'stroke-width="${_f(browSw)}" stroke-linecap="round"/>',
+        '<path d="$d" fill="none" stroke="$inkHex" '
+        'stroke-width="${_f(sw)}" stroke-linecap="round"/>',
       );
     }
   }
@@ -919,30 +940,6 @@ class BloubGeometry {
           'x2="${_f(lx + 0.135 * hw)}" y2="${_f(lensCy - 0.14 * hh)}" '
           'stroke="$capsuleFillHex" stroke-width="${_f(0.038 * hh)}" stroke-linecap="round"/>',
         );
-    }
-  }
-
-  static void _appendHappyArchEyesSvg(
-    StringBuffer buf,
-    double cx,
-    double cy,
-    double hw,
-    double hh,
-  ) {
-    final eyeOffset = 0.42 * hw;
-    final halfSpan = 0.275 * hw;
-    final baseY = cy + 0.04 * hh;
-    final ctrlY = cy - 0.46 * hh;
-    final sw = 0.168 * hh;
-
-    for (final sign in const [-1.0, 1.0]) {
-      final ex = cx + sign * eyeOffset;
-      final d = 'M${_f(ex - halfSpan)} ${_f(baseY)}'
-          'Q${_f(ex)} ${_f(ctrlY)} ${_f(ex + halfSpan)} ${_f(baseY)}';
-      buf.write(
-        '<path d="$d" fill="none" stroke="$inkHex" '
-        'stroke-width="${_f(sw)}" stroke-linecap="round"/>',
-      );
     }
   }
 
@@ -1055,12 +1052,14 @@ class BloubGeometry {
 
     final gazeScaleX = pose.angrySimmerWeight * 0.90 +
         pose.worriedWeight * 1.0 +
+        pose.glumWeight * 0.72 +
         pose.baymaxWeight * 0.82 +
         pose.happyArchWeight * 0.88 +
         pose.sunglassesWeight * 0.92 +
         pose.loveHeartWeight * 0.85;
     final gazeScaleY = pose.angrySimmerWeight * 0.50 +
         pose.worriedWeight * 1.1 +
+        pose.glumWeight * 0.75 +
         pose.baymaxWeight * 0.55 +
         pose.happyArchWeight * 0.8 +
         pose.sunglassesWeight * 0.78 +
@@ -1070,6 +1069,7 @@ class BloubGeometry {
         wearyTheta * pose.crossDistressWeight +
         pose.morphTheta;
     final phi = stdPhi * gazeScaleY +
+        pose.glumWeight * 0.03 +
         wearyPhi * pose.crossDistressWeight +
         pose.morphPhi;
 
@@ -1093,9 +1093,12 @@ class BloubGeometry {
     final joyWave = _easeOutQuint(math.sin(angle * 4.0).abs());
     final joyBounce = (pose.happyArchWeight * 0.022 +
             pose.loveHeartWeight * 0.030) *
-        joyWave;
-    final breathAmp =
-        0.011 + 0.006 * pose.happyArchWeight + 0.008 * pose.crossDistressWeight;
+        joyWave -
+        pose.glumWeight * 0.012 * (1.0 - math.cos(angle * 2.0)) * 0.5;
+    final breathAmp = 0.011 +
+        0.006 * pose.happyArchWeight +
+        0.005 * pose.glumWeight +
+        0.008 * pose.crossDistressWeight;
 
     final bodyScaleX = 1.0 -
         breathAmp * breathWave * 0.65 +

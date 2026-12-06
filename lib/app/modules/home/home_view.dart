@@ -77,6 +77,20 @@ class _HomeScreenStack extends StatefulWidget {
 
 class _HomeScreenStackState extends State<_HomeScreenStack>
     with TickerProviderStateMixin {
+  // Fade top edge tint out completely by 62% of topBlurHeight (above the blur
+  // layer) so dark/light backing stays concentrated behind the status bar and
+  // header instead of darkening down to the bottom of the blur container.
+  static const double _topTintFraction = 0.62;
+  static const List<double> _topTintStops = [
+    0.0,
+    0.12 / _topTintFraction,
+    0.26 / _topTintFraction,
+    0.38 / _topTintFraction,
+    0.48 / _topTintFraction,
+    0.56 / _topTintFraction,
+    1.0,
+  ];
+
   final _shareService = ShareService();
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _listKey = GlobalKey();
@@ -1024,39 +1038,52 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             top: 0,
             height: topBlurHeight,
             child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Theme.of(context).scaffoldBackgroundColor,
-                      Theme.of(context)
-                          .scaffoldBackgroundColor
-                          .withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: topBlurHeight,
-            child: IgnorePointer(
               child: Obx(() {
                 final hasEntries = widget.controller.journalEntries.isNotEmpty;
                 return ValueListenableBuilder<bool>(
                   valueListenable: _isScrolledNotifier,
                   builder: (context, isScrolled, _) {
-                    return ProgressiveEdgeBlur(
-                      edge: ProgressiveBlurEdge.top,
-                      sigma: 12,
-                      curve: Curves.easeIn,
-                      tint: appThemeColors.grey7.withValues(alpha: 0.28),
-                      enabled: isScrolled && hasEntries,
+                    final active = isScrolled && hasEntries;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ProgressiveEdgeBlur(
+                          edge: ProgressiveBlurEdge.top,
+                          sigma: 12,
+                          curve: Curves.easeIn,
+                          enabled: active,
+                        ),
+                        if (active)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            top: 0,
+                            height: topBlurHeight * _topTintFraction,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    appThemeColors.grey7,
+                                    appThemeColors.grey7
+                                        .withValues(alpha: 0.85),
+                                    appThemeColors.grey7
+                                        .withValues(alpha: 0.55),
+                                    appThemeColors.grey7
+                                        .withValues(alpha: 0.28),
+                                    appThemeColors.grey7
+                                        .withValues(alpha: 0.10),
+                                    appThemeColors.grey7
+                                        .withValues(alpha: 0.02),
+                                    appThemeColors.grey7.withValues(alpha: 0.0),
+                                  ],
+                                  stops: _topTintStops,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     );
                   },
                 );

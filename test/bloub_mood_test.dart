@@ -26,6 +26,12 @@ void main() {
         pictureInfo.picture.dispose();
       }
       expect(svgs.toSet().length, equals(7));
+      // Mood index 2 (Slightly Unpleasant) uses the 8th emote: downward closed U-arches (only 1 outer capsule rect, 2 Q curves).
+      expect(svgs[2], contains('<path d="M'));
+      expect('Q'.allMatches(svgs[2]).length, equals(2));
+      expect('<rect'.allMatches(svgs[2]).length, equals(1));
+      expect(BloubGeometry.moodPoses[2].browOpacity, equals(0.0));
+      expect(BloubGeometry.moodPoses[2].glumWeight, equals(1.0));
     });
 
     test(
