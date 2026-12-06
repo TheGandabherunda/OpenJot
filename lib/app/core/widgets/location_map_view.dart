@@ -62,6 +62,8 @@ class _LocationMapViewState extends State<LocationMapView>
   bool _isMaximized = false;
 
   late final AnimationController _animationController;
+  final ValueNotifier<double> _compassAngle = ValueNotifier<double>(0.0);
+  final HttpClient _httpClient = HttpClient();
 
   @override
   void initState() {
@@ -89,6 +91,8 @@ class _LocationMapViewState extends State<LocationMapView>
     _animationController.dispose();
     _searchController.dispose();
     _debounce?.cancel();
+    _compassAngle.dispose();
+    _httpClient.close(force: true);
     super.dispose();
   }
 
@@ -206,7 +210,7 @@ class _LocationMapViewState extends State<LocationMapView>
     try {
       final uri = Uri.parse(
           'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(query)}&format=json&addressdetails=1&limit=5');
-      final request = await HttpClient().getUrl(uri);
+      final request = await _httpClient.getUrl(uri);
       request.headers.add('User-Agent', 'OpenJotApp');
       final response = await request.close();
 
@@ -326,59 +330,64 @@ class _LocationMapViewState extends State<LocationMapView>
                       borderRadius: BorderRadius.circular(12.r),
                       child: Stack(
                         children: [
-                      FlutterMap(
-                        mapController: _mapController,
-                        options: MapOptions(
-                          initialCenter:
-                          _selectedLocation ?? const LatLng(20.5937, 78.9629),
-                          initialZoom: _selectedLocation != null ? 18 : 10,
-                          minZoom: 2.5,
-                          maxZoom: 18,
-                          onTap: _handleTap,
-                          onPositionChanged: (camera, hasGesture) {
-                            if (mounted) setState(() {});
-                          },
-                          cameraConstraint: CameraConstraint.contain(
-                            bounds: LatLngBounds(
-                              const LatLng(-90, -180),
-                              const LatLng(90, 180),
+                      RepaintBoundary(
+                        child: FlutterMap(
+                          mapController: _mapController,
+                          options: MapOptions(
+                            initialCenter:
+                            _selectedLocation ?? const LatLng(20.5937, 78.9629),
+                            initialZoom: _selectedLocation != null ? 18 : 10,
+                            minZoom: 2.5,
+                            maxZoom: 18,
+                            onTap: _handleTap,
+                            onPositionChanged: (camera, hasGesture) {
+                              final nextAngle = -(camera.rotation * math.pi / 180);
+                              if ((_compassAngle.value - nextAngle).abs() > 0.001) {
+                                _compassAngle.value = nextAngle;
+                              }
+                            },
+                            cameraConstraint: CameraConstraint.contain(
+                              bounds: LatLngBounds(
+                                const LatLng(-90, -180),
+                                const LatLng(90, 180),
+                              ),
                             ),
                           ),
-                        ),
-                        children: [
-                          TileLayer(
-                            urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: 'org.thegandabherunda.openjot',
-                          ),
-                          if (_selectedLocation != null)
-                            MarkerLayer(
-                              markers: [
-                                Marker(
-                                  width: 80.w,
-                                  height: 80.w,
-                                  point: _selectedLocation!,
-                                  child: TweenAnimationBuilder<double>(
-                                    key: ValueKey(_selectedLocation),
-                                    tween: Tween(begin: 0.3, end: 1),
-                                    duration: const Duration(milliseconds: 500),
-                                    curve: Curves.easeOutBack,
-                                    builder: (context, scale, child) {
-                                      return Transform.scale(
-                                        scale: scale,
-                                        child: child,
-                                      );
-                                    },
-                                    child: Icon(
-                                      Icons.location_pin,
-                                      color: colors.aOrange[1],
-                                      size: 40.sp,
+                          children: [
+                            TileLayer(
+                              urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName: 'org.thegandabherunda.openjot',
+                            ),
+                            if (_selectedLocation != null)
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    width: 80.w,
+                                    height: 80.w,
+                                    point: _selectedLocation!,
+                                    child: TweenAnimationBuilder<double>(
+                                      key: ValueKey(_selectedLocation),
+                                      tween: Tween(begin: 0.3, end: 1),
+                                      duration: const Duration(milliseconds: 500),
+                                      curve: Curves.easeOutBack,
+                                      builder: (context, scale, child) {
+                                        return Transform.scale(
+                                          scale: scale,
+                                          child: child,
+                                        );
+                                      },
+                                      child: Icon(
+                                        Icons.location_pin,
+                                        color: colors.aOrange[1],
+                                        size: 40.sp,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                        ],
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
 
                       Positioned(
@@ -645,18 +654,16 @@ class _LocationMapViewState extends State<LocationMapView>
             // Map not ready yet
           }
         },
-        child: Transform.rotate(
-          angle: () {
-            try {
-              return -(_mapController.camera.rotation * math.pi / 180);
-            } catch (_) {
-              return 0.0;
-            }
-          }(),
+        child: ValueListenableBuilder<double>(
+          valueListenable: _compassAngle,
           child: Icon(
             Icons.explore_rounded,
             size: 21.sp,
             color: colors.grey10,
+          ),
+          builder: (context, angle, child) => Transform.rotate(
+            angle: angle,
+            child: child,
           ),
         ),
       ),

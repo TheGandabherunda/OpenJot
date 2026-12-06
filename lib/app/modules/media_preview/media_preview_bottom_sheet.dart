@@ -114,8 +114,9 @@ class MediaPreviewBottomSheetState extends State<MediaPreviewBottomSheet> {
   }
 
   int _decodeTargetWidth(BuildContext context) {
-    final mq = MediaQuery.of(context);
-    return (mq.size.width * mq.devicePixelRatio).round().clamp(1080, 1920);
+    final width = MediaQuery.sizeOf(context).width;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return (width * dpr).round().clamp(720, 1920);
   }
 
   ImageProvider? _imageProviderFor(MediaItem item, int decodeWidth) {
@@ -127,10 +128,11 @@ class MediaPreviewBottomSheetState extends State<MediaPreviewBottomSheet> {
       );
     }
     if (item.asset is CapturedPhoto) {
-      return ResizeImage.resizeIfNeeded(
-        decodeWidth,
-        null,
+      return ResizeImage(
         FileImage(File((item.asset as CapturedPhoto).file.path)),
+        width: decodeWidth,
+        height: decodeWidth,
+        policy: ResizeImagePolicy.fit,
       );
     }
     return null;
@@ -289,7 +291,7 @@ class MediaPreviewBottomSheetState extends State<MediaPreviewBottomSheet> {
           if (videoThumb.isNotEmpty) {
             imageProvider = MemoryImage(videoThumb);
           }
-        } else if (file.existsSync()) {
+        } else if (await file.exists()) {
           imageProvider = ResizeImage(
             FileImage(file),
             width: 64,
@@ -518,7 +520,7 @@ class MediaPreviewBottomSheetState extends State<MediaPreviewBottomSheet> {
                       ),
                       if (_editableMediaItems.length > 1)
                         Positioned(
-                          bottom: MediaQuery.of(context).padding.bottom + 16.h,
+                          bottom: MediaQuery.paddingOf(context).bottom + 16.h,
                           left: 0,
                           right: 0,
                           child: _buildPageIndicator(),
@@ -713,7 +715,7 @@ class VideoPlayerItemState extends State<VideoPlayerItem> {
         file = File((widget.item.asset as CapturedPhoto).file.path);
       }
 
-      if (file == null || !file.existsSync()) {
+      if (file == null || !await file.exists()) {
         if (mounted) setState(() {_isLoading = false; _hasError = true;});
         return;
       }
@@ -831,7 +833,8 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
   bool _isLoading = true;
   bool _hasError = false;
   Duration _duration = Duration.zero;
-  Duration _position = Duration.zero;
+  final ValueNotifier<Duration> _positionNotifier =
+      ValueNotifier<Duration>(Duration.zero);
   String? _sourcePath;
   List<double>? _spectrumLevels;
   StreamSubscription? _durationSubscription;
@@ -863,20 +866,20 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
 
   Future<File?> _resolveLocalAudioFile(String rawPath) async {
     final direct = File(rawPath);
-    if (direct.existsSync()) return direct;
+    if (await direct.exists()) return direct;
 
     try {
       final appDocDir = await getApplicationDocumentsDirectory();
       final basename = p.basename(rawPath);
       final mediaCandidate = File(p.join(appDocDir.path, 'media', basename));
-      if (mediaCandidate.existsSync()) return mediaCandidate;
+      if (await mediaCandidate.exists()) return mediaCandidate;
 
       final rootCandidate = File(p.join(appDocDir.path, basename));
-      if (rootCandidate.existsSync()) return rootCandidate;
+      if (await rootCandidate.exists()) return rootCandidate;
 
       final mediaDir = Directory(p.join(appDocDir.path, 'media'));
-      if (mediaDir.existsSync()) {
-        for (final entity in mediaDir.listSync()) {
+      if (await mediaDir.exists()) {
+        await for (final entity in mediaDir.list()) {
           if (entity is File && p.basename(entity.path).endsWith(basename)) {
             return entity;
           }
@@ -896,10 +899,10 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
       if (widget.item.asset is AssetEntity) {
         var asset = widget.item.asset as AssetEntity;
         file = await asset.file;
-        if (file == null || !file.existsSync()) {
+        if (file == null || !await file.exists()) {
           file = await asset.originFile;
         }
-        if (file == null || !file.existsSync()) {
+        if (file == null || !await file.exists()) {
           final refreshed = await AssetEntity.fromId(asset.id);
           if (refreshed != null) {
             asset = refreshed;
@@ -917,7 +920,7 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
         }
       }
 
-      if (file == null || !file.existsSync()) {
+      if (file == null || !await file.exists()) {
         debugPrint(
           'AudioPlayerItem: file missing for id=${widget.item.id} (${widget.item.asset.runtimeType})',
         );
@@ -953,16 +956,16 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
       });
 
       _positionSubscription = _audioPlayer.onPositionChanged.listen((p) {
-        if (mounted) setState(() => _position = p);
+        if (mounted) _positionNotifier.value = p;
       });
 
       _playerStateSubscription =
           _audioPlayer.onPlayerStateChanged.listen((state) {
         if (!mounted) return;
         if (state == PlayerState.completed) {
+          _positionNotifier.value = Duration.zero;
           setState(() {
             _isPlaying = false;
-            _position = Duration.zero;
           });
         } else {
           setState(() => _isPlaying = state == PlayerState.playing);
@@ -987,6 +990,7 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
     _durationSubscription?.cancel();
     _positionSubscription?.cancel();
     _playerStateSubscription?.cancel();
+    _positionNotifier.dispose();
     _audioPlayer.dispose();
     super.dispose();
   }
@@ -1008,10 +1012,9 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
     if (_audioPlayer.state == PlayerState.paused) {
       await _audioPlayer.resume();
     } else {
+      final pos = _positionNotifier.value;
       final seekTarget =
-          (_position > Duration.zero && _position < _duration)
-              ? _position
-              : Duration.zero;
+          (pos > Duration.zero && pos < _duration) ? pos : Duration.zero;
       await _audioPlayer.play(DeviceFileSource(path));
       if (seekTarget > Duration.zero) {
         await _audioPlayer.seek(seekTarget);
@@ -1020,7 +1023,7 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
   }
 
   void _seekTo(Duration target) {
-    setState(() => _position = target);
+    _positionNotifier.value = target;
     unawaited(_audioPlayer.seek(target));
   }
 
@@ -1064,7 +1067,6 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
 
     double maxDuration = _duration.inMilliseconds.toDouble();
     if (maxDuration <= 0) maxDuration = 1.0; // Prevent assertion error in slider
-    double currentPos = _position.inMilliseconds.toDouble().clamp(0.0, maxDuration);
 
     if (_isVoiceRecording) {
       final Color surfaceColor =
@@ -1117,44 +1119,57 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
               overflow: TextOverflow.ellipsis,
             ),
             SizedBox(height: 28.h),
-            AudioSpectrumWaveform(
-              levels: levels,
-              progress: maxDuration > 0
-                  ? (currentPos / maxDuration).clamp(0.0, 1.0)
-                  : 0.0,
-              activeColor: inkPrimary,
-              inactiveColor: isDark
-                  ? Colors.white.withOpacity(0.22)
-                  : inkSecondary.withOpacity(0.28),
-              playheadColor: appleRecordRed,
-              height: 84.h,
-              onSeek: (progress) {
-                _seekTo(
-                  Duration(milliseconds: (maxDuration * progress).round()),
+            ValueListenableBuilder<Duration>(
+              valueListenable: _positionNotifier,
+              builder: (context, pos, _) {
+                final double currentPos =
+                    pos.inMilliseconds.toDouble().clamp(0.0, maxDuration);
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AudioSpectrumWaveform(
+                      levels: levels,
+                      progress: maxDuration > 0
+                          ? (currentPos / maxDuration).clamp(0.0, 1.0)
+                          : 0.0,
+                      activeColor: inkPrimary,
+                      inactiveColor: isDark
+                          ? Colors.white.withOpacity(0.22)
+                          : inkSecondary.withOpacity(0.28),
+                      playheadColor: appleRecordRed,
+                      height: 84.h,
+                      onSeek: (progress) {
+                        _seekTo(
+                          Duration(
+                              milliseconds: (maxDuration * progress).round()),
+                        );
+                      },
+                    ),
+                    SizedBox(height: 12.h),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _formatDuration(pos),
+                          style: TextStyle(
+                            color: inkSecondary,
+                            fontSize: 12.sp,
+                            fontFamily: AppConstants.font,
+                          ),
+                        ),
+                        Text(
+                          _formatDuration(_duration),
+                          style: TextStyle(
+                            color: inkSecondary,
+                            fontSize: 12.sp,
+                            fontFamily: AppConstants.font,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 );
               },
-            ),
-            SizedBox(height: 12.h),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _formatDuration(_position),
-                  style: TextStyle(
-                    color: inkSecondary,
-                    fontSize: 12.sp,
-                    fontFamily: AppConstants.font,
-                  ),
-                ),
-                Text(
-                  _formatDuration(_duration),
-                  style: TextStyle(
-                    color: inkSecondary,
-                    fontSize: 12.sp,
-                    fontFamily: AppConstants.font,
-                  ),
-                ),
-              ],
             ),
             SizedBox(height: 24.h),
             GestureDetector(
@@ -1213,39 +1228,54 @@ class AudioPlayerItemState extends State<AudioPlayerItem> {
             overflow: TextOverflow.ellipsis,
           ),
           SizedBox(height: 32.h),
-          SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: Colors.white,
-              inactiveTrackColor: Colors.white.withOpacity(0.3),
-              thumbColor: Colors.white,
-              trackHeight: 4.h,
-              thumbShape: RoundSliderThumbShape(enabledThumbRadius: 6.r),
-              overlayShape: RoundSliderOverlayShape(overlayRadius: 14.r),
-            ),
-            child: Slider(
-              min: 0.0,
-              max: maxDuration,
-              value: currentPos,
-              onChanged: (value) {
-                _seekTo(Duration(milliseconds: value.toInt()));
-              },
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.w),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  _formatDuration(_position),
-                  style: TextStyle(color: Colors.white70, fontSize: 12.sp),
-                ),
-                Text(
-                  _formatDuration(_duration),
-                  style: TextStyle(color: Colors.white70, fontSize: 12.sp),
-                ),
-              ],
-            ),
+          ValueListenableBuilder<Duration>(
+            valueListenable: _positionNotifier,
+            builder: (context, pos, _) {
+              final double currentPos =
+                  pos.inMilliseconds.toDouble().clamp(0.0, maxDuration);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: Colors.white,
+                      inactiveTrackColor: Colors.white.withOpacity(0.3),
+                      thumbColor: Colors.white,
+                      trackHeight: 4.h,
+                      thumbShape: RoundSliderThumbShape(enabledThumbRadius: 6.r),
+                      overlayShape:
+                          RoundSliderOverlayShape(overlayRadius: 14.r),
+                    ),
+                    child: Slider(
+                      min: 0.0,
+                      max: maxDuration,
+                      value: currentPos,
+                      onChanged: (value) {
+                        _seekTo(Duration(milliseconds: value.toInt()));
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16.w),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _formatDuration(pos),
+                          style:
+                              TextStyle(color: Colors.white70, fontSize: 12.sp),
+                        ),
+                        Text(
+                          _formatDuration(_duration),
+                          style:
+                              TextStyle(color: Colors.white70, fontSize: 12.sp),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           SizedBox(height: 24.h),
           GestureDetector(
@@ -1356,7 +1386,8 @@ class _LocationPreviewItemState extends State<_LocationPreviewItem> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      FlutterMap(
+                      RepaintBoundary(
+                        child: FlutterMap(
                         mapController: _mapController,
                         options: MapOptions(
                           initialCenter: coords,
@@ -1375,21 +1406,22 @@ class _LocationPreviewItemState extends State<_LocationPreviewItem> {
                             userAgentPackageName:
                                 'org.thegandabherunda.openjot',
                           ),
-                          MarkerLayer(
-                            markers: [
-                              Marker(
-                                width: 48.w,
-                                height: 48.w,
-                                point: coords,
-                                child: Icon(
-                                  Icons.location_pin,
-                                  color: colors.aOrange[1],
-                                  size: 42.sp,
-                                ),
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    width: 48.w,
+                                    height: 48.w,
+                                    point: coords,
+                                    child: Icon(
+                                      Icons.location_pin,
+                                      color: colors.aOrange[1],
+                                      size: 42.sp,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
-                        ],
                       ),
                       Positioned(
                         right: 14.w,

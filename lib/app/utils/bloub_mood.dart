@@ -1368,11 +1368,10 @@ class BloubGeometry {
         ..strokeWidth = 0.038 * hh;
       final glintShift = (-sample.theta * 0.24 * hw).clamp(-0.07 * hw, 0.07 * hw);
 
-      for (final item in [
-        (lx, ly, projL),
-        (rx, ry, projR),
-      ]) {
-        final (ex, ey, proj) = item;
+      for (var side = 0; side < 2; side++) {
+        final ex = side == 0 ? lx : rx;
+        final ey = side == 0 ? ly : ry;
+        final proj = side == 0 ? projL : projR;
         final wScale = proj.widthScale * proj.depthScale;
         final rw = 0.57 * hw * wScale;
         final maxDx = rw * 0.36;
@@ -1418,7 +1417,7 @@ class BloubGeometry {
 ///   on discrete mood changes (`moodProgress.round()`).
 /// - Automatically pauses animations cleanly while parent lists scroll or when
 ///   offscreen / covered (`TickerMode`) / backgrounded.
-class AnimatedBloubMood extends StatefulWidget {
+class AnimatedBloubMood extends StatelessWidget {
   final double moodProgress;
   final double size;
   final Color? fillColor;
@@ -1433,10 +1432,50 @@ class AnimatedBloubMood extends StatefulWidget {
   });
 
   @override
-  State<AnimatedBloubMood> createState() => _AnimatedBloubMoodState();
+  Widget build(BuildContext context) {
+    if (!animate) {
+      final index =
+          moodProgress.round().clamp(0, BloubGeometry.moodPoses.length - 1);
+      return RepaintBoundary(
+        child: CustomPaint(
+          size: Size.square(size),
+          painter: _BloubPainter(
+            pose: BloubGeometry.moodPoses[index],
+            fillColor: fillColor,
+            blinkFactor: 1.0,
+            dOffsetX: 0.0,
+            dOffsetY: 0.0,
+            dRollDeg: 0.0,
+            breathScale: 1.0,
+            effectPhase: 0.0,
+          ),
+        ),
+      );
+    }
+    return _LiveAnimatedBloubMood(
+      moodProgress: moodProgress,
+      size: size,
+      fillColor: fillColor,
+    );
+  }
 }
 
-class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
+class _LiveAnimatedBloubMood extends StatefulWidget {
+  final double moodProgress;
+  final double size;
+  final Color? fillColor;
+
+  const _LiveAnimatedBloubMood({
+    required this.moodProgress,
+    required this.size,
+    this.fillColor,
+  });
+
+  @override
+  State<_LiveAnimatedBloubMood> createState() => _LiveAnimatedBloubMoodState();
+}
+
+class _LiveAnimatedBloubMoodState extends State<_LiveAnimatedBloubMood>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _lifeController;
   late final AnimationController _switchController;
@@ -1459,7 +1498,6 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
       progress.round().clamp(0, BloubGeometry.moodPoses.length - 1);
 
   bool get _shouldAnimate =>
-      widget.animate &&
       _appResumed &&
       _tickerModeEnabled &&
       _isCurrentRoute &&
@@ -1483,7 +1521,7 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _appResumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
-    if (widget.animate && _appResumed) {
+    if (_appResumed) {
       _lifeController.repeat();
     }
     _scheduleVisibilityCheck();
@@ -1513,7 +1551,7 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
   }
 
   @override
-  void didUpdateWidget(covariant AnimatedBloubMood oldWidget) {
+  void didUpdateWidget(covariant _LiveAnimatedBloubMood oldWidget) {
     super.didUpdateWidget(oldWidget);
     final nextIndex = _discreteMoodIndex(widget.moodProgress);
     if (nextIndex != _toIndex) {
@@ -1528,10 +1566,6 @@ class _AnimatedBloubMoodState extends State<AnimatedBloubMood>
         _switchController.value = 1.0;
         _frozenFromSnapshot = null;
       }
-    }
-    if (oldWidget.animate != widget.animate) {
-      _syncTickerState();
-      if (widget.animate) _scheduleVisibilityCheck();
     }
   }
 

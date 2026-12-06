@@ -85,7 +85,7 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
   final List<CapturedPhoto> _previewPhotos = [];
   final List<AssetEntity> _previewAudios = [];
   final List<RecordedAudio> _previewRecordings = [];
-  int _currentPage = 0;
+  final ValueNotifier<int> _currentPageNotifier = ValueNotifier<int>(0);
 
   late final String _currentEntryId;
   bool _isSavedOrDiscarded = false;
@@ -124,6 +124,7 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
     WidgetsBinding.instance.removeObserver(this);
     _sheetSlideCurve.dispose();
     _sheetAnimController.dispose();
+    _currentPageNotifier.dispose();
     _pageController.dispose();
     _sheetController.dispose();
     super.dispose();
@@ -628,8 +629,9 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
         : colors.grey5;
 
     final previewItems = _buildPreviewItems();
-    if (_currentPage >= previewItems.length && previewItems.isNotEmpty) {
-      _currentPage = previewItems.length - 1;
+    if (_currentPageNotifier.value >= previewItems.length &&
+        previewItems.isNotEmpty) {
+      _currentPageNotifier.value = previewItems.length - 1;
     }
 
     return WillPopScope(
@@ -644,10 +646,11 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
         builder: (context, constraints) {
           final screenHeight = constraints.maxHeight;
           _bodyHeight = screenHeight;
-          final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+          final keyboardHeight = MediaQuery.viewInsetsOf(context).bottom;
           final maxSheetSize = _fullSheetFraction(screenHeight);
 
-          final behindSheet = Scaffold(
+          final behindSheet = RepaintBoundary(
+            child: Scaffold(
             backgroundColor: backgroundColor,
             appBar: AppBar(
               backgroundColor: Colors.transparent,
@@ -787,7 +790,8 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
                 _buildBottomActions(colors),
               ],
             ),
-          );
+          ),
+        );
 
           return Stack(
             children: [
@@ -863,30 +867,30 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
               if (_isDraggableSheetActive)
                 AnimatedBuilder(
                   animation: Listenable.merge([_sheetController, _sheetSlideCurve]),
-                  builder: (context, _) {
+                  child: WriteJournalToolbar(
+                    toolbarIcons: _toolbarIcons,
+                    selectedToolbarIcon: _selectedToolbarIcon,
+                    isDraggableSheetActive: _isDraggableSheetActive,
+                    onToolbarItemTap: (icon) =>
+                        unawaited(_handleAttachmentTap(icon)),
+                    isRtlActive: false,
+                    onRtlToggle: () {},
+                    onCloseTap: _handleCloseSheetRequest,
+                  ),
+                  builder: (context, toolbarChild) {
                     final anim = _sheetSlideCurve.value;
                     final currentSheetSize = _sheetController.isAttached
                         ? _sheetController.size
                         : (_activeSheetInitialSize ?? 0.0);
                     final sheetHeight = (currentSheetSize * screenHeight) * anim;
                     final toolbarOpacity = (anim / 0.25).clamp(0.0, 1.0);
-                    final toolbar = WriteJournalToolbar(
-                      toolbarIcons: _toolbarIcons,
-                      selectedToolbarIcon: _selectedToolbarIcon,
-                      isDraggableSheetActive: _isDraggableSheetActive,
-                      onToolbarItemTap: (icon) =>
-                          unawaited(_handleAttachmentTap(icon)),
-                      isRtlActive: false,
-                      onRtlToggle: () {},
-                      onCloseTap: _handleCloseSheetRequest,
-                    );
                     return Positioned(
                       left: 0,
                       right: 0,
                       bottom: sheetHeight + 2.0,
                       child: toolbarOpacity < 0.999
-                          ? Opacity(opacity: toolbarOpacity, child: toolbar)
-                          : toolbar,
+                          ? Opacity(opacity: toolbarOpacity, child: toolbarChild)
+                          : toolbarChild!,
                     );
                   },
                 ),
@@ -1033,11 +1037,8 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
         },
         onRecordingComplete: (path, duration) {
           setState(() {
-            final name = AppConstants.openJotRecording.replaceFirst(
-              '%s',
-              (_previewRecordings.where((r) => r.isVoiceRecording).length + 1)
-                  .toString()
-                  .padLeft(2, '0'),
+            final name = HiveService.resolveNextRecordingName(
+              pendingRecordings: _previewRecordings,
             );
             _previewRecordings.add(
               RecordedAudio(
@@ -1235,7 +1236,7 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
           child: PageView.builder(
             controller: _pageController,
             itemCount: items.length,
-            onPageChanged: (index) => setState(() => _currentPage = index),
+            onPageChanged: (index) => _currentPageNotifier.value = index,
             itemBuilder: (context, index) {
               final item = items[index];
               return Padding(
@@ -1255,21 +1256,24 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
         ),
         if (items.length > 1) ...[
           SizedBox(height: 12.h),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(items.length, (index) {
-              final active = index == _currentPage;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                margin: EdgeInsets.symmetric(horizontal: 3.w),
-                width: active ? 7.w : 6.w,
-                height: active ? 7.w : 6.w,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: active ? colors.grey10 : colors.grey3,
-                ),
-              );
-            }),
+          ValueListenableBuilder<int>(
+            valueListenable: _currentPageNotifier,
+            builder: (context, currentPage, _) => Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(items.length, (index) {
+                final active = index == currentPage;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  margin: EdgeInsets.symmetric(horizontal: 3.w),
+                  width: active ? 7.w : 6.w,
+                  height: active ? 7.w : 6.w,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: active ? colors.grey10 : colors.grey3,
+                  ),
+                );
+              }),
+            ),
           ),
         ],
       ],

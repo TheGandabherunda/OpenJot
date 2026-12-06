@@ -91,7 +91,21 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
 
   late final AnimationController _sheetAnimController;
   late final CurvedAnimation _sheetSlideCurve;
+  StreamSubscription<quill.DocChange>? _docChangesSub;
   bool _isClosingSheet = false;
+
+  static final RegExp _urlRegExp = RegExp(
+    r'((https?://)|(www\.))\S+',
+    caseSensitive: false,
+  );
+  static final RegExp _emailRegExp = RegExp(
+    r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}',
+    caseSensitive: false,
+  );
+  static final RegExp _phoneRegExp = RegExp(
+    r'(\+?\d{1,3}[-.\s]?)?(\(?\d{3}\)?[-.\s]?){1,2}\d{4,}',
+    caseSensitive: false,
+  );
 
   DateTime _selectedDate = DateTime.now();
   bool _isBookmarked = false;
@@ -270,7 +284,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         }
       }
     });
-    _quillController.document.changes.listen(_handleTextChange);
+    _docChangesSub = _quillController.document.changes.listen(_handleTextChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         if (widget.initialText == null &&
@@ -418,7 +432,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
       debugPrint("Auto-draft save failed in dispose: $e");
     }
 
-    _quillController.document.changes.listen(null);
+    _docChangesSub?.cancel();
     _sheetSlideCurve.dispose();
     _sheetAnimController.dispose();
     _quillController.dispose();
@@ -550,19 +564,6 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
             ops.any((op) => op.isInsert && op.data is String);
         if (!hasStringInsert) return;
 
-        final urlRegExp = RegExp(
-          r'((https?://)|(www\.))\S+',
-          caseSensitive: false,
-        );
-        final emailRegExp = RegExp(
-          r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}',
-          caseSensitive: false,
-        );
-        final phoneRegExp = RegExp(
-          r'(\+?\d{1,3}[-.\s]?)?(\(?\d{3}\)?[-.\s]?){1,2}\d{4,}',
-          caseSensitive: false,
-        );
-
         var offset = 0;
         for (final op in ops) {
           if (op.isRetain) {
@@ -579,19 +580,19 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
               final opText = op.data as String;
               final matches = <({int start, int length, String link})>[];
 
-              for (final m in urlRegExp.allMatches(opText)) {
+              for (final m in _urlRegExp.allMatches(opText)) {
                 final text = m.group(0)!;
                 final link = text.toLowerCase().startsWith('http')
                     ? text
                     : 'https://$text';
                 matches.add((start: m.start, length: text.length, link: link));
               }
-              for (final m in emailRegExp.allMatches(opText)) {
+              for (final m in _emailRegExp.allMatches(opText)) {
                 final text = m.group(0)!;
                 matches.add(
                     (start: m.start, length: text.length, link: 'mailto:$text'));
               }
-              for (final m in phoneRegExp.allMatches(opText)) {
+              for (final m in _phoneRegExp.allMatches(opText)) {
                 final text = m.group(0)!;
                 matches
                     .add((start: m.start, length: text.length, link: 'tel:$text'));
@@ -1178,9 +1179,11 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
                 _previewRecordings.removeWhere((r) => r.path == rec.path);
                 if (rec.isVoiceRecording && widget.entry == null) {
                   final file = File(rec.path);
-                  if (file.existsSync()) {
-                    file.delete();
-                  }
+                  unawaited(
+                    file.exists().then((exists) async {
+                      if (exists) await file.delete();
+                    }),
+                  );
                 }
               } else if (item.asset is CapturedPhoto) {
                 _previewPhotos.removeWhere((p) => p.file.path == item.id);
@@ -1354,9 +1357,11 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         final removed = _previewRecordings.removeAt(remaining);
         if (removed.isVoiceRecording && widget.entry == null) {
           final file = File(removed.path);
-          if (file.existsSync()) {
-            file.delete();
-          }
+          unawaited(
+            file.exists().then((exists) async {
+              if (exists) await file.delete();
+            }),
+          );
         }
       }
     });
@@ -1677,11 +1682,9 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         selectedLocation: _selectedLocation?.coordinates,
         onRecordingComplete: (path, duration) {
           setState(() {
-            final recordingName = AppConstants.openJotRecording.replaceFirst(
-              '%s',
-              (_previewRecordings.where((r) => r.isVoiceRecording).length + 1)
-                  .toString()
-                  .padLeft(2, '0'),
+            final recordingName = HiveService.resolveNextRecordingName(
+              pendingRecordings: _previewRecordings,
+              editingEntryId: widget.entry?.id,
             );
             _previewRecordings.add(
               RecordedAudio(
@@ -1973,7 +1976,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         builder: (context, constraints) {
           final screenHeight = constraints.maxHeight;
           _bodyHeight = screenHeight;
-          final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
+          final keyboardHeight = MediaQuery.viewInsetsOf(context).bottom;
           final isKeyboardVisible = keyboardHeight > 0;
 
           if (_sheetState == _SheetTransitionState.opening &&
@@ -1995,7 +1998,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
           _handleKeyboardInteraction(isKeyboardVisible);
 
           final maxSheetSize = _fullSheetFraction(screenHeight);
-          final safeBottom = MediaQuery.of(context).padding.bottom;
+          final safeBottom = MediaQuery.paddingOf(context).bottom;
           final effectiveBottom = math.max(keyboardHeight, safeBottom);
 
           final behindSheet = RepaintBoundary(
@@ -2011,24 +2014,28 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
               resizeToAvoidBottomInset: false,
               body: LayoutBuilder(
                 builder: (context, editorConstraints) {
-                  return SingleChildScrollView(
-                    controller: _mainScrollController,
-                    padding: EdgeInsets.only(
-                      left: 2.w,
-                      right: 2.w,
-                      bottom: effectiveBottom + 64.h,
-                    ),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: math.max(
-                          0.0,
-                          editorConstraints.maxHeight -
-                              effectiveBottom -
-                              64.h,
-                        ),
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => _focusNode.requestFocus(),
+                    child: SingleChildScrollView(
+                      controller: _mainScrollController,
+                      padding: EdgeInsets.only(
+                        left: 2.w,
+                        right: 2.w,
+                        bottom: effectiveBottom + 64.h,
                       ),
-                      child: IntrinsicHeight(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: math.max(
+                            0.0,
+                            editorConstraints.maxHeight -
+                                effectiveBottom -
+                                64.h,
+                          ),
+                        ),
                         child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             SizedBox(height: 16.h),
                             Padding(
@@ -2046,18 +2053,9 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
                                 ],
                               ),
                             ),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _buildTagField(appThemeColors),
-                                  SizedBox(height: 16.h),
-                                  Expanded(
-                                    child: _buildTextField(appThemeColors),
-                                  ),
-                                ],
-                              ),
-                            ),
+                            _buildTagField(appThemeColors),
+                            SizedBox(height: 16.h),
+                            _buildTextField(appThemeColors),
                           ],
                         ),
                       ),
@@ -2143,10 +2141,14 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
                 animation: Listenable.merge([
                   _sheetController,
                   _sheetSlideCurve,
-                  _focusNode,
-                  _quillController,
                 ]),
-                builder: (context, _) {
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: Listenable.merge([_focusNode, _quillController]),
+                    builder: (context, _) => _buildToolbar(),
+                  ),
+                ),
+                builder: (context, toolbarChild) {
                   final anim = _sheetSlideCurve.value;
                   final currentSheetSize = _sheetController.isAttached
                       ? _sheetController.size
@@ -2162,7 +2164,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
                     left: 0,
                     right: 0,
                     bottom: bottomOffset + sheetGap,
-                    child: _buildToolbar(),
+                    child: toolbarChild!,
                   );
                 },
               ),
@@ -2171,61 +2173,5 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         },
       ),
     );
-  }
-}
-
-class DashedBorderPainter extends CustomPainter {
-  const DashedBorderPainter({
-    required this.color,
-    required this.strokeWidth,
-    this.dashWidth = 4,
-    this.dashSpace = 4,
-    this.fillColor,
-  });
-
-  final Color color;
-  final double strokeWidth;
-  final double dashWidth;
-  final double dashSpace;
-  final Color? fillColor;
-
-  @override
-  void paint(Canvas canvas, ui.Size size) {
-    final rrect = ui.RRect.fromRectAndRadius(
-      ui.Rect.fromLTWH(0, 0, size.width, size.height),
-      ui.Radius.circular(size.height / 2),
-    );
-    if (fillColor != null) {
-      final fillPaint = ui.Paint()
-        ..color = fillColor!
-        ..style = ui.PaintingStyle.fill;
-      canvas.drawRRect(rrect, fillPaint);
-    }
-    final dashPaint = ui.Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..style = ui.PaintingStyle.stroke;
-    final path = ui.Path()..addRRect(rrect);
-    final dashPath = ui.Path();
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        dashPath.addPath(
-          metric.extractPath(distance, distance + dashWidth),
-          ui.Offset.zero,
-        );
-        distance += dashWidth + dashSpace;
-      }
-    }
-    canvas.drawPath(dashPath, dashPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant DashedBorderPainter oldDelegate) {
-    return oldDelegate.color != color ||
-        oldDelegate.strokeWidth != strokeWidth ||
-        oldDelegate.dashWidth != dashWidth ||
-        oldDelegate.dashSpace != dashSpace ||
-        oldDelegate.fillColor != fillColor;
   }
 }

@@ -216,10 +216,15 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
     canvas.scale(scale);
     canvas.drawPicture(pictureInfo.picture);
 
-    return recorder.endRecording().toImage(
-          targetSize.toInt(),
-          targetSize.toInt(),
-        );
+    final recorded = recorder.endRecording();
+    try {
+      return await recorded.toImage(
+        targetSize.toInt(),
+        targetSize.toInt(),
+      );
+    } finally {
+      recorded.dispose();
+    }
   }
 
   Future<void> _reRasterizeDraftMood(int moodIndex, MoodPalette palette) async {
@@ -227,8 +232,12 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
       final svgString = MoodHelper.getSvgStringForPalette(moodIndex, palette);
       final loader = SvgStringLoader(svgString);
       final pictureInfo = await vg.loadPicture(loader, null);
-
-      final small = await _renderPictureToImage(pictureInfo, 66.0);
+      final ui.Image small;
+      try {
+        small = await _renderPictureToImage(pictureInfo, 66.0);
+      } finally {
+        pictureInfo.picture.dispose();
+      }
 
       if (mounted) {
         setState(() {
@@ -293,9 +302,6 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
               _draftPalettes =
                   List<MoodPalette>.from(MoodHelper.defaultPalettes);
             });
-            for (int i = 0; i < 7; i++) {
-              _reRasterizeDraftMood(i, MoodHelper.defaultPalettes[i]);
-            }
           },
         ),
       ],
@@ -566,7 +572,8 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
     double maxHeight,
   ) {
     final topHalfHeight = maxHeight * 0.52;
-    return Stack(
+    return RepaintBoundary(
+      child: Stack(
       children: [
         Positioned.fill(
           child: AnimatedContainer(
@@ -626,8 +633,9 @@ class _MoodColorsBottomSheetState extends State<MoodColorsBottomSheet> {
           ),
         ),
       ],
-    );
-  }
+    ),
+  );
+}
 
   @override
   Widget build(BuildContext context) {

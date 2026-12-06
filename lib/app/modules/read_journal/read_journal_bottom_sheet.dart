@@ -30,6 +30,7 @@ class ReadJournalBottomSheet extends StatefulWidget {
 class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
   late JournalEntry _currentEntry;
   late quill.QuillController _quillController;
+  final FocusNode _readOnlyFocusNode = FocusNode();
 
   @override
   void initState() {
@@ -39,8 +40,7 @@ class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
   }
 
   void _initializeController() {
-    final document =
-    quill.Document.fromJson(_currentEntry.content.toDelta().toJson());
+    final document = quill.Document.fromDelta(_currentEntry.content.toDelta());
     _quillController = quill.QuillController(
       document: document,
       selection: const TextSelection.collapsed(offset: 0),
@@ -49,6 +49,7 @@ class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
 
   @override
   void dispose() {
+    _readOnlyFocusNode.dispose();
     _quillController.dispose();
     super.dispose();
   }
@@ -186,7 +187,7 @@ class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
           children: <Widget>[
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 14.w),
-              child: _buildImagePreview(),
+              child: RepaintBoundary(child: _buildImagePreview()),
             ),
             if (_currentEntry.tags.isNotEmpty) ...[
               SizedBox(height: 12.h),
@@ -323,7 +324,7 @@ class ReadJournalBottomSheetState extends State<ReadJournalBottomSheet> {
         child: IgnorePointer(
           child: quill.QuillEditor.basic(
             controller: _quillController,
-            focusNode: FocusNode(),
+            focusNode: _readOnlyFocusNode,
             config: quill.QuillEditorConfig(
               autoFocus: false,
               expands: false,

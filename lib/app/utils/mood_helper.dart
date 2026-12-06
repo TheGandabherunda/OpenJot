@@ -32,14 +32,18 @@ class MoodPalette {
     if (name != null) 'name': name!,
   };
 
-  factory MoodPalette.fromMap(Map<dynamic, dynamic> map) => MoodPalette(
-    dark: map['dark'] as String,
-    accent: map['accent'] as String,
-    mid: map['mid'] as String,
-    light: map['light'] as String,
-    veryLight: map['veryLight'] as String,
-    name: map['name'] as String?,
-  );
+  factory MoodPalette.fromMap(
+    Map<dynamic, dynamic> map, {
+    MoodPalette? fallback,
+  }) =>
+      MoodPalette(
+        dark: map['dark'] as String? ?? fallback?.dark ?? '#1F2937',
+        accent: map['accent'] as String? ?? fallback?.accent ?? '#6366F1',
+        mid: map['mid'] as String? ?? fallback?.mid ?? '#818CF8',
+        light: map['light'] as String? ?? fallback?.light ?? '#C7D2FE',
+        veryLight: map['veryLight'] as String? ?? fallback?.veryLight ?? '#E0E7FF',
+        name: map['name'] as String? ?? fallback?.name,
+      );
 
   Color get darkColor => MoodHelper.hexToColor(dark);
   Color get accentColor => MoodHelper.hexToColor(accent);
@@ -169,7 +173,10 @@ class MoodHelper {
     if (custom != null && custom.isNotEmpty) {
       for (int i = 0; i < defaultPalettes.length; i++) {
         if (custom.containsKey(i)) {
-          _currentPalettes[i] = MoodPalette.fromMap(custom[i]!);
+          _currentPalettes[i] = MoodPalette.fromMap(
+            custom[i]!,
+            fallback: defaultPalettes[i],
+          );
         } else {
           _currentPalettes[i] = defaultPalettes[i];
         }

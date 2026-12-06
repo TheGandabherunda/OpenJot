@@ -46,6 +46,7 @@ class ProgressiveEdgeBlur extends StatefulWidget {
     this.tint,
     this.fallbackColor,
     this.enabled = true,
+    this.watchPosition = true,
   }) : assert(sigma >= 0);
 
   /// The edge where blur strength reaches [sigma].
@@ -65,6 +66,9 @@ class ProgressiveEdgeBlur extends StatefulWidget {
 
   /// Enables live backdrop shader filtering when true; false paints the fallback.
   final bool enabled;
+
+  /// Whether to watch ancestor layout shifts post-frame (needed inside sliding sheets).
+  final bool watchPosition;
 
   /// Whether custom shader image filters are supported on this backend.
   static bool get isSupported => ui.ImageFilter.isShaderFilterSupported;
@@ -117,6 +121,7 @@ class _ProgressiveEdgeBlurState extends State<ProgressiveEdgeBlur> {
               curve: widget.curve,
               tint: widget.tint,
               devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              watchPosition: widget.watchPosition,
             ),
     );
   }
@@ -181,6 +186,7 @@ class _ProgressiveBlurRenderWidget extends LeafRenderObjectWidget {
     required this.curve,
     required this.tint,
     required this.devicePixelRatio,
+    required this.watchPosition,
   });
 
   final ui.FragmentProgram program;
@@ -189,6 +195,7 @@ class _ProgressiveBlurRenderWidget extends LeafRenderObjectWidget {
   final Curve curve;
   final Color? tint;
   final double devicePixelRatio;
+  final bool watchPosition;
 
   @override
   RenderObject createRenderObject(BuildContext context) {
@@ -199,6 +206,7 @@ class _ProgressiveBlurRenderWidget extends LeafRenderObjectWidget {
       curve: curve,
       tint: tint,
       devicePixelRatio: devicePixelRatio,
+      watchPosition: watchPosition,
     );
   }
 
@@ -212,7 +220,8 @@ class _ProgressiveBlurRenderWidget extends LeafRenderObjectWidget {
       ..sigma = sigma
       ..curve = curve
       ..tint = tint
-      ..devicePixelRatio = devicePixelRatio;
+      ..devicePixelRatio = devicePixelRatio
+      ..watchPosition = watchPosition;
   }
 }
 
@@ -224,13 +233,15 @@ class _RenderProgressiveBlur extends RenderBox {
     required Curve curve,
     required Color? tint,
     required double devicePixelRatio,
+    required bool watchPosition,
   })  : _horizontal = program.fragmentShader(),
         _vertical = program.fragmentShader(),
         _edge = edge,
         _sigma = sigma,
         _curve = curve,
         _tint = tint,
-        _devicePixelRatio = devicePixelRatio;
+        _devicePixelRatio = devicePixelRatio,
+        _watchPositionEnabled = watchPosition;
 
   final ui.FragmentShader _horizontal;
   final ui.FragmentShader _vertical;
@@ -242,6 +253,18 @@ class _RenderProgressiveBlur extends RenderBox {
 
   Rect? _paintedRect;
   bool _watching = false;
+  bool _watchPositionEnabled;
+
+  set watchPosition(bool value) {
+    if (value == _watchPositionEnabled) return;
+    _watchPositionEnabled = value;
+    if (value && attached && !_watching) {
+      _watching = true;
+      _watchPosition();
+    } else if (!value) {
+      _watching = false;
+    }
+  }
 
   ProgressiveBlurEdge get edge => _edge;
   ProgressiveBlurEdge _edge;
@@ -301,8 +324,10 @@ class _RenderProgressiveBlur extends RenderBox {
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _watching = true;
-    _watchPosition();
+    if (_watchPositionEnabled) {
+      _watching = true;
+      _watchPosition();
+    }
   }
 
   @override

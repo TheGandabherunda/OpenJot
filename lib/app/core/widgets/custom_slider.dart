@@ -13,6 +13,7 @@ class CustomSliderWithTooltip extends StatefulWidget {
   final double initialValue;
   final double? defaultValue;
   final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onPreviewChanged;
   final ValueChanged<double>? onChangeEnd;
   final bool commitOnStop;
   final bool markLastSelected;
@@ -44,6 +45,7 @@ class CustomSliderWithTooltip extends StatefulWidget {
     this.initialValue = 0.0,
     this.defaultValue,
     this.onChanged,
+    this.onPreviewChanged,
     this.onChangeEnd,
     this.commitOnStop = false,
     this.markLastSelected = false,
@@ -80,7 +82,7 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
   late final AnimationController _focusController;
   late final AnimationController _snapController;
 
-  double _visualProgress = 0.0;
+  late final ValueNotifier<double> _visualProgress;
   double _snapStartProgress = 0.0;
   double _snapEndProgress = 0.0;
   double _currentSliderValue = 0.0;
@@ -121,13 +123,14 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
   void initState() {
     super.initState();
     _currentSliderValue = widget.initialValue;
-    _visualProgress = _valueToProgress(widget.initialValue);
-    _snapStartProgress = _visualProgress;
-    _snapEndProgress = _visualProgress;
-    _lastHapticCheckpoint = _checkpointForProgress(_visualProgress);
+    final initialProgress = _valueToProgress(widget.initialValue);
+    _visualProgress = ValueNotifier<double>(initialProgress);
+    _snapStartProgress = initialProgress;
+    _snapEndProgress = initialProgress;
+    _lastHapticCheckpoint = _checkpointForProgress(initialProgress);
     final divs = widget.divisions;
     _committedStopIndex = (divs != null && divs > 0)
-        ? _checkpointForProgress(_visualProgress)
+        ? _checkpointForProgress(initialProgress)
         : null;
 
     _focusController = AnimationController(
@@ -167,6 +170,7 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     _focusController.dispose();
     _snapController.removeListener(_onSnapTick);
     _snapController.dispose();
+    _visualProgress.dispose();
     super.dispose();
   }
 
@@ -175,9 +179,7 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     final nextProgress =
         lerpDouble(_snapStartProgress, _snapEndProgress, curved)!
             .clamp(0.0, 1.0);
-    setState(() {
-      _visualProgress = nextProgress;
-    });
+    _visualProgress.value = nextProgress;
   }
 
   void _commitMarkerForProgress(double progress) {
@@ -196,18 +198,16 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     bool updateCommittedMarker = false,
   }) {
     final clampedTarget = targetProgress.clamp(0.0, 1.0);
-    _snapStartProgress = _visualProgress;
+    _snapStartProgress = _visualProgress.value;
     _snapEndProgress = clampedTarget;
 
     if (updateCommittedMarker) {
       _commitMarkerForProgress(clampedTarget);
     }
 
-    if ((clampedTarget - _visualProgress).abs() < 0.0005) {
+    if ((clampedTarget - _visualProgress.value).abs() < 0.0005) {
       _snapController.stop();
-      setState(() {
-        _visualProgress = clampedTarget;
-      });
+      _visualProgress.value = clampedTarget;
     } else {
       _snapController.forward(from: 0.0);
     }
@@ -271,8 +271,8 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     final bool wasDragging = _hasDragStarted;
     if (wasDragging) {
       final hasDivisions = widget.divisions != null && widget.divisions! > 0;
-      final target =
-          hasDivisions ? _snapProgress(_visualProgress) : _visualProgress;
+      final current = _visualProgress.value;
+      final target = hasDivisions ? _snapProgress(current) : current;
       _animateProgressTo(
         target,
         emitChanges: true,
@@ -297,7 +297,7 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     final renderBox =
         (_trackKey.currentContext?.findRenderObject() ??
             context.findRenderObject()) as RenderBox?;
-    if (renderBox == null || !renderBox.hasSize) return _visualProgress;
+    if (renderBox == null || !renderBox.hasSize) return _visualProgress.value;
 
     final double maxWidth = renderBox.size.width;
     final pad = EdgeInsets.lerp(
@@ -381,11 +381,10 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
     _hasDragStarted = true;
     _snapController.stop();
     final raw = _globalToProgress(globalPosition, textDirection);
-    setState(() {
-      _visualProgress = raw;
-    });
+    _visualProgress.value = raw;
     if (widget.commitOnStop) {
       _triggerCheckpointHapticIfNeeded(raw);
+      widget.onPreviewChanged?.call(_progressToValue(raw));
     } else {
       _emitValueForProgress(raw, triggerHaptics: true);
     }
@@ -486,9 +485,10 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
           children: [
             if (widget.showValueTooltip) const SizedBox(height: 28.0),
             AnimatedBuilder(
-              animation: _focusController,
+              animation: Listenable.merge([_focusController, _visualProgress]),
               builder: (context, _) {
                 final t = _focusController.value;
+                final currentProgress = _visualProgress.value;
                 final currentHeight = lerpDouble(
                   widget.unfocusedTrackHeight,
                   widget.focusedTrackHeight,
@@ -514,22 +514,24 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
                     alignment: Alignment.center,
                     children: [
                       Positioned.fill(
-                        child: CustomPaint(
-                          painter: _CapsuleSliderPainter(
-                            progress: _visualProgress,
-                            trackHeight: currentHeight,
-                            trackPadding: currentPadding,
-                            activeColor: currentActiveColor,
-                            inactiveColor: widget.inactiveColor,
-                            dividerColor: widget.dividerColor,
-                            inactiveDotColor: widget.inactiveDotColor ??
-                                (isDark
-                                    ? Colors.white.withValues(alpha: 0.32)
-                                    : Colors.black.withValues(alpha: 0.28)),
-                            divisions: widget.divisions,
-                            defaultStopIndex: _defaultStopIndex,
-                            focusFactor: t,
-                            textDirection: textDirection,
+                        child: RepaintBoundary(
+                          child: CustomPaint(
+                            painter: _CapsuleSliderPainter(
+                              progress: currentProgress,
+                              trackHeight: currentHeight,
+                              trackPadding: currentPadding,
+                              activeColor: currentActiveColor,
+                              inactiveColor: widget.inactiveColor,
+                              dividerColor: widget.dividerColor,
+                              inactiveDotColor: widget.inactiveDotColor ??
+                                  (isDark
+                                      ? Colors.white.withValues(alpha: 0.32)
+                                      : Colors.black.withValues(alpha: 0.28)),
+                              divisions: widget.divisions,
+                              defaultStopIndex: _defaultStopIndex,
+                              focusFactor: t,
+                              textDirection: textDirection,
+                            ),
                           ),
                         ),
                       ),
@@ -537,7 +539,7 @@ class _CustomSliderWithTooltipState extends State<CustomSliderWithTooltip>
                         Positioned.fill(
                           child: CustomSingleChildLayout(
                             delegate: _ThumbTooltipLayoutDelegate(
-                              progress: _visualProgress,
+                              progress: currentProgress,
                               trackHeight: currentHeight,
                               trackPadding: currentPadding,
                               textDirection: textDirection,
@@ -691,6 +693,9 @@ class _CapsuleSliderPainter extends CustomPainter {
     required this.textDirection,
   });
 
+  static final Paint _fillPaint = Paint()..style = PaintingStyle.fill;
+  static final Paint _strokePaint = Paint()..style = PaintingStyle.stroke;
+
   @override
   void paint(Canvas canvas, Size size) {
     final double left = trackPadding.left;
@@ -699,16 +704,18 @@ class _CapsuleSliderPainter extends CustomPainter {
 
     final double h = math.min(trackHeight, right - left).clamp(8.0, size.height);
     final double r = h / 2.0;
+    final Radius trackRadius = Radius.circular(r);
 
     final double top = (size.height - h) / 2.0;
     final Rect outerRect = Rect.fromLTRB(left, top, right, top + h);
     final RRect outerRRect = RRect.fromRectAndRadius(
       outerRect,
-      Radius.circular(r),
+      trackRadius,
     );
 
     // 1. Outer capsule track (unfilled background)
-    canvas.drawRRect(outerRRect, Paint()..color = inactiveColor);
+    _fillPaint.color = inactiveColor;
+    canvas.drawRRect(outerRRect, _fillPaint);
 
     canvas.save();
     canvas.clipRRect(outerRRect);
@@ -735,9 +742,10 @@ class _CapsuleSliderPainter extends CustomPainter {
           );
     final RRect activeRRect = RRect.fromRectAndRadius(
       activeRect,
-      Radius.circular(r),
+      trackRadius,
     );
-    canvas.drawRRect(activeRRect, Paint()..color = activeColor);
+    _fillPaint.color = activeColor;
+    canvas.drawRRect(activeRRect, _fillPaint);
 
     // High-contrast foreground inside the active filled pill.
     final Color autoOnActive = activeColor.computeLuminance() > 0.46
@@ -754,6 +762,13 @@ class _CapsuleSliderPainter extends CustomPainter {
       final double stepGap = usableSpan / divs;
       final double activeReach =
           math.min(knobRadius * 1.15, stepGap * 0.44).clamp(4.0, knobRadius * 1.2);
+      final Color bigFillMax = autoOnActive.withValues(
+        alpha: 0.11 + (0.06 * focusFactor),
+      );
+      final Color bigStrokeBase = autoOnActive.withValues(
+        alpha: 0.15 + (0.10 * focusFactor),
+      );
+      final Color activeDotColor = autoOnActive.withValues(alpha: 0.52);
 
       for (int i = 0; i <= divs; i++) {
         final double stopFrac = i / divs;
@@ -768,80 +783,57 @@ class _CapsuleSliderPainter extends CustomPainter {
         final bool insideActive = isRtl
             ? stopX > activeRect.left + 4.0
             : stopX < activeRect.right - 4.0;
-        final Color dotColor = insideActive
-            ? autoOnActive.withValues(alpha: 0.52)
-            : inactiveDotColor;
+        final Color dotColor = insideActive ? activeDotColor : inactiveDotColor;
 
         final Offset center = Offset(stopX, outerRect.center.dy);
         final bool isDefault = defaultStopIndex == i;
 
         if (morphT <= 0.001) {
           if (isDefault) {
-            final Paint ringPaint = Paint()
+            _strokePaint
               ..color = dotColor
-              ..style = PaintingStyle.stroke
               ..strokeWidth = 1.7;
-            canvas.drawCircle(center, 3.8, ringPaint);
+            canvas.drawCircle(center, 3.8, _strokePaint);
           } else {
-            canvas.drawCircle(center, 2.2, Paint()..color = dotColor);
+            _fillPaint.color = dotColor;
+            canvas.drawCircle(center, 2.2, _fillPaint);
           }
         } else {
           final double baseRadius = isDefault ? 3.8 : 2.2;
           final double currentRadius =
               lerpDouble(baseRadius, knobRadius, morphT)!;
-          final Color bigFillColor = autoOnActive.withValues(
-            alpha: (0.11 + (0.06 * focusFactor)) * morphT,
-          );
-          final Color bigStrokeBase = autoOnActive.withValues(
-            alpha: 0.15 + (0.10 * focusFactor),
-          );
+          final Color bigFillColor =
+              bigFillMax.withValues(alpha: bigFillMax.a * morphT);
 
           if (isDefault) {
-            canvas.drawCircle(
-              center,
-              currentRadius,
-              Paint()..color = bigFillColor,
-            );
-            canvas.drawCircle(
-              center,
-              currentRadius,
-              Paint()
-                ..color = Color.lerp(dotColor, bigStrokeBase, morphT)!
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = lerpDouble(1.7, 1.0, morphT)!,
-            );
+            _fillPaint.color = bigFillColor;
+            canvas.drawCircle(center, currentRadius, _fillPaint);
+            _strokePaint
+              ..color = Color.lerp(dotColor, bigStrokeBase, morphT)!
+              ..strokeWidth = lerpDouble(1.7, 1.0, morphT)!;
+            canvas.drawCircle(center, currentRadius, _strokePaint);
           } else {
-            final Color fillColor = Color.lerp(dotColor, bigFillColor, morphT)!;
-            canvas.drawCircle(
-              center,
-              currentRadius,
-              Paint()..color = fillColor,
-            );
-            canvas.drawCircle(
-              center,
-              currentRadius,
-              Paint()
-                ..color = bigStrokeBase.withValues(
-                  alpha: bigStrokeBase.a * morphT,
-                )
-                ..style = PaintingStyle.stroke
-                ..strokeWidth = 1.0,
-            );
+            _fillPaint.color = Color.lerp(dotColor, bigFillColor, morphT)!;
+            canvas.drawCircle(center, currentRadius, _fillPaint);
+            _strokePaint
+              ..color =
+                  bigStrokeBase.withValues(alpha: bigStrokeBase.a * morphT)
+              ..strokeWidth = 1.0;
+            canvas.drawCircle(center, currentRadius, _strokePaint);
           }
         }
       }
     } else {
       // Continuous slider without stops: keep classic translucent thumb circle.
       final Offset thumbCenter = Offset(thumbX, outerRect.center.dy);
-      final Paint knobFill = Paint()
-        ..color = autoOnActive.withValues(alpha: 0.11 + (0.06 * focusFactor));
-      final Paint knobStroke = Paint()
+      _fillPaint.color =
+          autoOnActive.withValues(alpha: 0.11 + (0.06 * focusFactor));
+      _strokePaint
         ..color = autoOnActive.withValues(alpha: 0.15 + (0.10 * focusFactor))
-        ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0;
 
-      canvas.drawCircle(thumbCenter, knobRadius, knobFill);
-      canvas.drawCircle(thumbCenter, knobRadius, knobStroke);
+      canvas.drawCircle(thumbCenter, knobRadius, _fillPaint);
+      canvas.drawCircle(thumbCenter, knobRadius, _strokePaint);
     }
 
     // 4. Crisp vertical indicator bar '|'
@@ -857,7 +849,8 @@ class _CapsuleSliderPainter extends CustomPainter {
       ),
       const Radius.circular(barWidth / 2.0),
     );
-    canvas.drawRRect(barRRect, Paint()..color = barColor);
+    _fillPaint.color = barColor;
+    canvas.drawRRect(barRRect, _fillPaint);
 
     canvas.restore();
   }

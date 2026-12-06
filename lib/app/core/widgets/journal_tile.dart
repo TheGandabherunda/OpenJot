@@ -376,51 +376,49 @@ class _JournalTileContent extends StatelessWidget {
         ),
         child:
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            padding: EdgeInsets.all(2.w),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(16.r),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (hasTopCard)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(0.w, 0.h, 0.w,
-                        plainText.isNotEmpty ? 8.h : 0.h),
-                    child: _buildMediaPreview(context, entry),
-                  ),
-                if (plainText.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(10.w,
-                        hasTopCard ? 2.h : 12.h, 10.w, 8.h),
-                    child: Directionality(
-                      textDirection: entry.useRtl
-                          ? ui.TextDirection.rtl
-                          : ui.TextDirection.ltr,
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          plainText,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: entry.useRtl
-                              ? TextAlign.right
-                              : TextAlign.left,
-                          style: TextStyle(
-                            fontFamily: AppConstants.font,
-                            fontWeight: FontWeight.w500,
-                            fontSize: 16.sp,
-                            color: appThemeColors.grey10,
-                            letterSpacing: -0.2,
-                          ),
+        Padding(
+          padding: EdgeInsets.all(2.w),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (hasTopCard)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(0.w, 0.h, 0.w,
+                      plainText.isNotEmpty ? 8.h : 0.h),
+                  child: _buildMediaPreview(context, entry),
+                ),
+              if (plainText.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(10.w,
+                      hasTopCard ? 2.h : 12.h, 10.w, 8.h),
+                  child: Directionality(
+                    textDirection: entry.useRtl
+                        ? ui.TextDirection.rtl
+                        : ui.TextDirection.ltr,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(
+                        plainText,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: entry.useRtl
+                            ? TextAlign.right
+                            : TextAlign.left,
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 16.sp,
+                          color: appThemeColors.grey10,
+                          letterSpacing: -0.2,
                         ),
                       ),
                     ),
                   ),
-                if (entry.tags.isNotEmpty)
-                  Padding(
+                ),
+              if (entry.tags.isNotEmpty)
+                Builder(builder: (context) {
+                  final brightness = Theme.of(context).brightness;
+                  return Padding(
                     padding: EdgeInsets.fromLTRB(
                       10.w,
                       plainText.isNotEmpty ? 0 : (hasTopCard ? 10.h : 12.h),
@@ -430,31 +428,39 @@ class _JournalTileContent extends StatelessWidget {
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
-                        children: entry.tags.map((tag) => Padding(
-                          padding: EdgeInsetsDirectional.only(end: 6.w),
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-                            decoration: BoxDecoration(
-                              color: AppTheme.getTagBaseColor(tag, Theme.of(context).brightness),
-                              borderRadius: BorderRadius.circular(12.r),
-                            ),
-                            child: Text(
-                              tag,
-                              style: TextStyle(
-                                color: AppTheme.getTagLightColor(tag, Theme.of(context).brightness),
-                                fontSize: 11.sp,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: AppConstants.font,
+                        children: entry.tags.map((tag) {
+                          final baseColor =
+                              AppTheme.getTagBaseColor(tag, brightness);
+                          final lightColor =
+                              AppTheme.getTagLightColor(tag, brightness);
+                          return Padding(
+                            padding: EdgeInsetsDirectional.only(end: 6.w),
+                            child: Container(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 8.w, vertical: 2.h),
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(12.r),
+                              ),
+                              child: Text(
+                                tag,
+                                style: TextStyle(
+                                  color: lightColor,
+                                  fontSize: 11.sp,
+                                  fontWeight: FontWeight.w600,
+                                  fontFamily: AppConstants.font,
+                                ),
                               ),
                             ),
-                          ),
-                        )).toList(),
+                          );
+                        }).toList(),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                  );
+                }),
+            ],
           ),
+        ),
           SizedBox(height: 8.h),
           Container(
             padding: EdgeInsetsGeometry.fromLTRB(2.w, 4.h, 2.w, 0.h),
@@ -612,14 +618,23 @@ class _JournalTileContent extends StatelessWidget {
 // 2. Used highly performant native rendering (`cacheWidth: 300`) to avoid jitter during CustomScrollView rendering.
 class MediaThumbnail extends StatefulWidget {
   final dynamic media; // Can be AssetEntity or CapturedPhoto
+  final int maxDecodeSize;
 
-  const MediaThumbnail({super.key, required this.media});
+  const MediaThumbnail({
+    super.key,
+    required this.media,
+    this.maxDecodeSize = 350,
+  });
 
   @override
   State<MediaThumbnail> createState() => _MediaThumbnailState();
 }
 
 class _MediaThumbnailState extends State<MediaThumbnail> {
+  static final Map<String, String> _resolvedVideoThumbCache =
+      <String, String>{};
+  static const int _maxCachedVideoThumbs = 64;
+
   bool _isVideo = false;
   String? _imagePath;
   bool _isAssetEntity = false;
@@ -645,6 +660,13 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
     return p.join(tempDir.path, '$fileName.thumb.jpg');
   }
 
+  void _rememberVideoThumb(String videoPath, String thumbPath) {
+    if (_resolvedVideoThumbCache.length >= _maxCachedVideoThumbs) {
+      _resolvedVideoThumbCache.remove(_resolvedVideoThumbCache.keys.first);
+    }
+    _resolvedVideoThumbCache[videoPath] = thumbPath;
+  }
+
   void _initMedia() {
     _isAssetEntity = widget.media is AssetEntity;
 
@@ -658,7 +680,12 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
       _isVideo = _isVideoFile(path);
 
       if (_isVideo) {
-        _loadVideoThumbnail(path);
+        final cached = _resolvedVideoThumbCache[path];
+        if (cached != null) {
+          _imagePath = cached;
+        } else {
+          _loadVideoThumbnail(path);
+        }
       } else {
         // Skips async block entirely for local images captured from within the app
         _imagePath = path;
@@ -673,8 +700,7 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
     final thumbFile = File(thumbPath);
 
     if (await thumbFile.exists()) {
-      // Use Image.file with cache constraints instead of Image.memory(data)
-      // to let the engine manage memory more efficiently.
+      _rememberVideoThumb(path, thumbPath);
       if (mounted) {
         setState(() {
           _imagePath = thumbPath;
@@ -684,11 +710,12 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
       try {
         final data = await VideoThumbnail.thumbnailData(
           video: path,
-          maxWidth: 500,
-          quality: 75, // Increased quality for better visuals
+          maxWidth: 400,
+          quality: 75,
         );
         if (data != null) {
           await thumbFile.writeAsBytes(data);
+          _rememberVideoThumb(path, thumbPath);
           if (mounted) {
             setState(() {
               _imagePath = thumbPath;
@@ -715,28 +742,34 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
   @override
   Widget build(BuildContext context) {
     Widget? imageContent;
+    final int decodeSize = widget.maxDecodeSize;
 
     if (_isAssetEntity) {
       imageContent = Image(
         image: AssetEntityImageProvider(
           widget.media as AssetEntity,
           isOriginal: false,
-          thumbnailSize: const ThumbnailSize.square(350), // Increased for better resolution
+          thumbnailSize: ThumbnailSize.square(decodeSize),
           thumbnailFormat: ThumbnailFormat.jpeg,
         ),
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => Container(color: AppTheme.colorsOf(context).grey4),
+        errorBuilder: (context, error, stackTrace) =>
+            ColoredBox(color: AppTheme.colorsOf(context).grey4),
       );
-    } else {
-      if (_imagePath != null) {
-        imageContent = Image.file(
-          File(_imagePath!),
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          cacheWidth: 450, // Increased for better resolution
-        );
-      }
+    } else if (_imagePath != null) {
+      imageContent = Image(
+        image: ResizeImage(
+          FileImage(File(_imagePath!)),
+          width: decodeSize,
+          height: decodeSize,
+          policy: ResizeImagePolicy.fit,
+        ),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) =>
+            ColoredBox(color: AppTheme.colorsOf(context).grey4),
+      );
     }
 
     if (imageContent != null) {

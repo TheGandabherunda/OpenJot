@@ -45,6 +45,8 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
   bool _isReflection = false;
   bool _isDraft = false;
   bool _isSaving = false; // Flag to bypass exit dialog when saving
+  Timer? _searchDebounce;
+  String _lastQueryText = '';
 
   SortOption _currentSort = SortOption.none;
 
@@ -58,6 +60,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
@@ -105,45 +108,50 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
   }
 
   void _onSearchChanged() {
-    _applyFilters();
+    final currentText = _searchController.text;
+    if (currentText == _lastQueryText) return;
+    _lastQueryText = currentText;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 140), () {
+      if (mounted) _applyFilters();
+    });
   }
 
   void _applyFilters() {
     final query = _searchController.text.toLowerCase();
+    final hasQuery = query.isNotEmpty;
     setState(() {
-      final allEntries = [
-        ..._homeController.journalEntries,
-        ..._homeController.draftEntries,
-      ];
+      final filtered = <JournalEntry>[];
 
-      _filteredEntries = allEntries.where((entry) {
-        final content = entry.content.toPlainText().toLowerCase();
-        bool matchesQuery = content.contains(query);
+      for (final list in [_homeController.journalEntries, _homeController.draftEntries]) {
+        for (final entry in list) {
+          if (_isBookmarked && !entry.isBookmarked) continue;
+          if (_withMood && entry.moodIndex == null) continue;
+          if (_withLocation && entry.location == null) continue;
+          if (_isReflection && !entry.isReflection) continue;
+          if (_isDraft && !entry.isDraft) continue;
 
-        if (_isBookmarked && !entry.isBookmarked) {
-          return false;
-        }
-        if (_isTextOnly &&
-            (entry.galleryImages.isNotEmpty ||
+          if (_isTextOnly || _isMediaOnly) {
+            final hasMedia = entry.galleryImages.isNotEmpty ||
                 entry.cameraPhotos.isNotEmpty ||
                 entry.galleryAudios.isNotEmpty ||
-                entry.recordings.isNotEmpty)) {
-          return false;
-        }
-        if (_isMediaOnly &&
-            (entry.galleryImages.isEmpty &&
-                entry.cameraPhotos.isEmpty &&
-                entry.galleryAudios.isEmpty &&
-                entry.recordings.isEmpty)) {
-          return false;
-        }
-        if (_withMood && entry.moodIndex == null) return false;
-        if (_withLocation && entry.location == null) return false;
-        if (_isReflection && !entry.isReflection) return false;
-        if (_isDraft && !entry.isDraft) return false;
+                entry.recordings.isNotEmpty;
+            if (_isTextOnly && hasMedia) continue;
+            if (_isMediaOnly && !hasMedia) continue;
+          }
 
-        return matchesQuery;
-      }).toList();
+          if (hasQuery) {
+            final text = (_homeController.plainTextCache[entry.id] ??
+                    entry.content.toPlainText())
+                .toLowerCase();
+            if (!text.contains(query)) continue;
+          }
+
+          filtered.add(entry);
+        }
+      }
+
+      _filteredEntries = filtered;
 
       // Apply Sorting Logic
       _filteredEntries.sort((a, b) {

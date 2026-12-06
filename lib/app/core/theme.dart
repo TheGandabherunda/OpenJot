@@ -478,72 +478,49 @@ class AppTheme {
     return Theme.of(context).extension<AppThemeColors>()!;
   }
 
+  static const List<List<Color>> _lightTagPalettes = <List<Color>>[
+    AppColors.aLIndigo,
+    AppColors.aLPurple,
+    AppColors.aLBlue,
+    AppColors.aLCyan,
+    AppColors.aLTeal,
+    AppColors.aLMint,
+    AppColors.aLGreen,
+    AppColors.aLRed,
+    AppColors.aLYellow,
+    AppColors.aLPink,
+    AppColors.aLOrange,
+  ];
+
+  static const List<List<Color>> _darkTagPalettes = <List<Color>>[
+    AppColors.aDIndigo,
+    AppColors.aDPurple,
+    AppColors.aDBlue,
+    AppColors.aDCyan,
+    AppColors.aDTeal,
+    AppColors.aDMint,
+    AppColors.aDGreen,
+    AppColors.aDRed,
+    AppColors.aDYellow,
+    AppColors.aDPink,
+    AppColors.aDOrange,
+  ];
+
+  static List<Color> _paletteForTag(String tag, Brightness brightness) {
+    final palettes =
+        brightness == Brightness.light ? _lightTagPalettes : _darkTagPalettes;
+    final int index = tag.toLowerCase().hashCode.abs() % palettes.length;
+    return palettes[index];
+  }
+
   /// Returns the base "normal" color for a tag.
   static Color getTagBaseColor(String tag, Brightness brightness) {
-    final Map<String, List<Color>> accentColors = brightness == Brightness.light
-        ? {
-            'Indigo': AppColors.aLIndigo,
-            'Purple': AppColors.aLPurple,
-            'Blue': AppColors.aLBlue,
-            'Cyan': AppColors.aLCyan,
-            'Teal': AppColors.aLTeal,
-            'Mint': AppColors.aLMint,
-            'Green': AppColors.aLGreen,
-            'Red': AppColors.aLRed,
-            'Yellow': AppColors.aLYellow,
-            'Pink': AppColors.aLPink,
-            'Orange': AppColors.aLOrange,
-          }
-        : {
-            'Indigo': AppColors.aDIndigo,
-            'Purple': AppColors.aDPurple,
-            'Blue': AppColors.aDBlue,
-            'Cyan': AppColors.aDCyan,
-            'Teal': AppColors.aDTeal,
-            'Mint': AppColors.aDMint,
-            'Green': AppColors.aDGreen,
-            'Red': AppColors.aDRed,
-            'Yellow': AppColors.aDYellow,
-            'Pink': AppColors.aDPink,
-            'Orange': AppColors.aDOrange,
-          };
-    final keys = accentColors.keys.toList();
-    final int index = tag.toLowerCase().hashCode.abs() % keys.length;
-    return accentColors[keys[index]]![1]; // Base/Normal color is index 1
+    return _paletteForTag(tag, brightness)[1]; // Base/Normal color is index 1
   }
 
   /// Returns the "light" variant color for a tag.
   static Color getTagLightColor(String tag, Brightness brightness) {
-    final Map<String, List<Color>> accentColors = brightness == Brightness.light
-        ? {
-            'Indigo': AppColors.aLIndigo,
-            'Purple': AppColors.aLPurple,
-            'Blue': AppColors.aLBlue,
-            'Cyan': AppColors.aLCyan,
-            'Teal': AppColors.aLTeal,
-            'Mint': AppColors.aLMint,
-            'Green': AppColors.aLGreen,
-            'Red': AppColors.aLRed,
-            'Yellow': AppColors.aLYellow,
-            'Pink': AppColors.aLPink,
-            'Orange': AppColors.aLOrange,
-          }
-        : {
-            'Indigo': AppColors.aDIndigo,
-            'Purple': AppColors.aDPurple,
-            'Blue': AppColors.aDBlue,
-            'Cyan': AppColors.aDCyan,
-            'Teal': AppColors.aDTeal,
-            'Mint': AppColors.aDMint,
-            'Green': AppColors.aDGreen,
-            'Red': AppColors.aDRed,
-            'Yellow': AppColors.aDYellow,
-            'Pink': AppColors.aDPink,
-            'Orange': AppColors.aDOrange,
-          };
-    final keys = accentColors.keys.toList();
-    final int index = tag.toLowerCase().hashCode.abs() % keys.length;
-    return accentColors[keys[index]]![2]; // Light color is index 2
+    return _paletteForTag(tag, brightness)[2]; // Light color is index 2
   }
 
   /// Returns a consistent color for a tag based on its name.

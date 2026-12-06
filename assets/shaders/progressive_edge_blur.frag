@@ -18,8 +18,8 @@ uniform sampler2D u_texture;
 
 out vec4 frag_color;
 
-// 28 paired taps = 56 underlying texel positions per side.
-const int PAIR_TAPS = 28;
+// 14 paired taps = 28 underlying texel positions per side.
+const int PAIR_TAPS = 14;
 
 float strength(float t) {
   float x = clamp(t, 0.0, 1.0) * 7.0;
@@ -55,19 +55,28 @@ void main() {
   vec4 color = texture(u_texture, uv);
   if (sigma >= 0.3) {
     vec2 dir = (u_vertical > 0.5 ? vec2(0.0, 1.0) : vec2(1.0, 0.0)) / u_size;
-    // Keep spacing <= ~1.9 texels so hardware bilinear filtering prevents any grid pattern.
+    // Keep spacing <= ~2.0 texels so hardware bilinear filtering prevents grid patterns.
     float step = max(1.0, (2.25 * sigma) / float(PAIR_TAPS * 2));
     float k = -0.5 / (sigma * sigma);
+    // Incremental Gaussian recurrence avoids exp() calls inside the loop.
+    float d1 = exp(k * step * step);
+    float d2 = d1 * d1;
+    float g = 1.0;
+    float mult = d1;
 
     vec4 sum = color;
     float weights = 1.0;
     for (int i = 1; i <= PAIR_TAPS; i++) {
       float x0 = float(2 * i - 1) * step;
       float x1 = float(2 * i) * step;
-      float w0 = exp(x0 * x0 * k);
-      float w1 = exp(x1 * x1 * k);
+      g *= mult;
+      mult *= d2;
+      float w0 = g;
+      g *= mult;
+      mult *= d2;
+      float w1 = g;
       float w = w0 + w1;
-      if (w < 0.002) {
+      if (w < 0.003) {
         break;
       }
       float offset = (x0 * w0 + x1 * w1) / w;

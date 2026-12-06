@@ -63,11 +63,13 @@ class DraftsView extends GetView<HomeController> {
         }
         return ListView.separated(
           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+          addAutomaticKeepAlives: false,
           itemCount: drafts.length,
           separatorBuilder: (context, index) => SizedBox(height: 16.h),
           itemBuilder: (context, index) {
             final entry = drafts[index];
             return JournalTile(
+              key: ValueKey(entry.id),
               entry: entry,
               onTap: () {
                 // Drafts open straight into the editor.

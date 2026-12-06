@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:get/get.dart';
 import 'package:open_jot/app/core/services/app_lock_service.dart';
 import 'package:open_jot/app/core/services/hive_service.dart';
@@ -16,47 +15,23 @@ import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/core/widgets/progressive_edge_blur.dart';
 import 'package:open_jot/app/routes/app_pages.dart';
 import 'package:open_jot/app/utils/mood_helper.dart';
-import 'package:timezone/data/latest_10y.dart' as tz;
-import 'package:timezone/timezone.dart' as tz;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Future.wait([
     ProgressiveEdgeBlur.precache(),
     AppTranslations.ensureInitialized(),
+    Get.putAsync<HiveService>(() async {
+      final service = HiveService();
+      await service.init();
+      await MoodHelper.init();
+      return service;
+    }),
+    Get.putAsync<NotificationService>(() async {
+      final service = NotificationService();
+      return service.init();
+    }),
   ]);
-
-  tz.initializeTimeZones();
-  try {
-    final tzInfo = await FlutterTimezone.getLocalTimezone();
-    String timeZoneName = tzInfo.identifier;
-
-    if (timeZoneName == 'Asia/Calcutta') {
-      timeZoneName = 'Asia/Kolkata';
-    }
-    tz.setLocalLocation(tz.getLocation(timeZoneName));
-  } catch (e) {
-    if (kDebugMode) {
-      print('Could not find location: $e. Falling back to UTC.');
-    }
-    // FIX: The correct IANA timezone string for UTC is 'Etc/UTC'
-    tz.setLocalLocation(tz.getLocation('Etc/UTC'));
-  }
-
-  await Get.putAsync<HiveService>(() async {
-    final service = HiveService();
-    return service.init();
-  });
-
-  await MoodHelper.init();
-
-  final notificationService = await Get.putAsync<NotificationService>(() async {
-    final service = NotificationService();
-    return service.init();
-  });
-
-  await notificationService.ensureRemindersScheduled();
-  await notificationService.checkForOnThisDayMemories();
 
   Get.lazyPut(AppLockService.new);
 
@@ -108,6 +83,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     handleInitialNotification();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_runPostFrameStartupTasks());
+    });
+  }
+
+  Future<void> _runPostFrameStartupTasks() async {
+    final notificationService = Get.find<NotificationService>();
+    await notificationService.ensureRemindersScheduled();
+    await notificationService.checkForOnThisDayMemories();
   }
 
   @override

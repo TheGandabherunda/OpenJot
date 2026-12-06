@@ -31,11 +31,18 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
   final SettingsScreenController controller =
       Get.put(SettingsScreenController());
   String _appVersion = AppConstants.loading.tr;
+  final ValueNotifier<int> _moodDotsRevision = ValueNotifier<int>(0);
 
   @override
   void initState() {
     super.initState();
     _getAppVersion();
+  }
+
+  @override
+  void dispose() {
+    _moodDotsRevision.dispose();
+    super.dispose();
   }
 
   Future<void> _getAppVersion() async {
@@ -255,7 +262,6 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
         isPitchBlack: isPitchBlack,
         usePurpleTint: usePurpleTint,
       );
-      final autoDeleteDays = controller.autoDeleteDraftsDays.value;
 
       return Material(
         color: palette.sheetBackground,
@@ -286,273 +292,285 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
             ),
           ),
           body: ListView(
-            cacheExtent: 1200,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, bottomSafe + 28.h),
             children: [
               // 1. Reminders & Memories
-              GroupedSettingsSection(
-                palette: palette,
-                children: [
-                  GroupedSettingsRow(
-                    title: AppConstants.dailyReminder.tr,
-                    icon: Icons.notifications_rounded,
-                    palette: palette,
-                    trailing: controller.reminderTimes.isNotEmpty
-                        ? Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 9.w,
-                              vertical: 3.h,
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    GroupedSettingsRow(
+                      title: AppConstants.dailyReminder.tr,
+                      icon: Icons.notifications_rounded,
+                      palette: palette,
+                      trailing: controller.reminderTimes.isNotEmpty
+                          ? Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 9.w,
+                                vertical: 3.h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.badgeFill,
+                                borderRadius: BorderRadius.circular(20.r),
+                              ),
+                              child: Text(
+                                '${controller.reminderTimes.length}',
+                                style: TextStyle(
+                                  color: palette.primaryText,
+                                  fontSize: 13.5.sp,
+                                  fontWeight: FontWeight.w600,
+                                  fontFamily: AppConstants.font,
+                                ),
+                              ),
+                            )
+                          : null,
+                      onTap: () async {
+                        final hasPermission = await controller
+                            .checkAndRequestNotificationPermissions();
+                        if (hasPermission && context.mounted) {
+                          showCupertinoModalBottomSheet(
+                            context: context,
+                            expand: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (context) => const SafeArea(
+                              bottom: false,
+                              child: RemindersBottomSheet(),
                             ),
-                            decoration: BoxDecoration(
-                              color: palette.badgeFill,
-                              borderRadius: BorderRadius.circular(20.r),
-                            ),
-                            child: Text(
-                              '${controller.reminderTimes.length}',
-                              style: TextStyle(
-                                color: palette.primaryText,
-                                fontSize: 13.5.sp,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: AppConstants.font,
+                          );
+                        }
+                      },
+                    ),
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.onThisDay.tr,
+                      icon: Icons.history_rounded,
+                      palette: palette,
+                      value: controller.onThisDay.value,
+                      onChanged: controller.toggleOnThisDay,
+                    ),
+                    if (controller.onThisDay.value)
+                      GroupedSettingsRow(
+                        title: AppConstants.excludeEntries.tr,
+                        icon: Icons.notifications_off_rounded,
+                        palette: palette,
+                        onTap: () {
+                          showCupertinoModalBottomSheet(
+                            context: context,
+                            expand: true,
+                            backgroundColor: Colors.transparent,
+                            builder: (context) => SafeArea(
+                              bottom: false,
+                              child: ExcludeEntriesBottomSheet(
+                                initialExcludedIds:
+                                    controller.excludedOnThisDayEntries,
+                                onSave: controller.updateExcludedEntries,
                               ),
                             ),
-                          )
-                        : null,
-                    onTap: () async {
-                      final hasPermission = await controller
-                          .checkAndRequestNotificationPermissions();
-                      if (hasPermission && context.mounted) {
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 22.h),
+
+              // 2. Drafts (Inline Auto-delete Management)
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    AutoDeleteDraftsTile(
+                      days: controller.autoDeleteDraftsDays.value,
+                      palette: palette,
+                      onDaysChanged: (days, {debounceReload = false}) {
+                        controller.setAutoDeleteDrafts(
+                          days,
+                          showToast: false,
+                          debounceReload: debounceReload,
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 22.h),
+
+              // 3. Encryption & Lock
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.databaseEncryption.tr,
+                      subtitle: AppConstants.databaseEncryptionDesc.tr,
+                      icon: Icons.enhanced_encryption_rounded,
+                      palette: palette,
+                      value: controller.dbEncryption.value,
+                      onChanged: controller.toggleDatabaseEncryption,
+                    ),
+                    if (controller.dbEncryption.value) ...[
+                      GroupedSettingsRow(
+                        title: AppConstants.changeMasterPassword.tr,
+                        icon: Icons.password_rounded,
+                        palette: palette,
+                        onTap: controller.changeMasterPassword,
+                      ),
+                      if (controller.canUseBiometrics.value)
+                        GroupedSettingsToggleRow(
+                          title: AppConstants.biometricUnlock.tr,
+                          icon: Icons.fingerprint_rounded,
+                          palette: palette,
+                          value: controller.biometricUnlock.value,
+                          onChanged: controller.toggleBiometricUnlock,
+                        ),
+                    ] else ...[
+                      GroupedSettingsToggleRow(
+                        title: AppConstants.appLock.tr,
+                        icon: Icons.lock_rounded,
+                        palette: palette,
+                        value: controller.appLock.value,
+                        onChanged: controller.toggleAppLock,
+                      ),
+                      if (controller.appLock.value)
+                        GroupedSettingsRow(
+                          title: AppConstants.changePin.tr,
+                          icon: Icons.password_rounded,
+                          palette: palette,
+                          onTap: controller.changePin,
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+              SizedBox(height: 22.h),
+
+              // 4. Stats
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.hideHomeStats.tr,
+                      icon: Icons.visibility_off_rounded,
+                      palette: palette,
+                      value: controller.hideHomeStats.value,
+                      onChanged: controller.toggleHideHomeStats,
+                    ),
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.hideInsightsStats.tr,
+                      icon: Icons.insights_rounded,
+                      palette: palette,
+                      value: controller.hideInsightsStats.value,
+                      onChanged: controller.toggleHideInsightsStats,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 22.h),
+
+              // 5. Appearance & Language
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    GroupedSettingsSegmentedTile<String>(
+                      title: AppConstants.theme.tr,
+                      valueLabel: _themeLabel(controller.theme.value),
+                      icon: Icons.brightness_6_rounded,
+                      palette: palette,
+                      groupValue: controller.theme.value,
+                      options: {
+                        AppConstants.themeSystem: AppConstants.themeSystem.tr,
+                        AppConstants.themeLight: AppConstants.themeLight.tr,
+                        AppConstants.themeDark: AppConstants.themeDark.tr,
+                      },
+                      onChanged: (value) {
+                        controller.changeTheme(value, showToast: false);
+                      },
+                    ),
+                    GroupedSettingsRow(
+                      title: AppConstants.moodColors.tr,
+                      icon: Icons.palette_rounded,
+                      palette: palette,
+                      trailing: ValueListenableBuilder<int>(
+                        valueListenable: _moodDotsRevision,
+                        builder: (context, _, __) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(
+                            MoodHelper.palettes.length,
+                            (i) => Container(
+                              margin: EdgeInsetsDirectional.only(end: 3.w),
+                              width: 8.w,
+                              height: 8.w,
+                              decoration: BoxDecoration(
+                                color: MoodHelper.getAccentColor(i),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      onTap: () {
                         showCupertinoModalBottomSheet(
                           context: context,
                           expand: true,
                           backgroundColor: Colors.transparent,
                           builder: (context) => const SafeArea(
                             bottom: false,
-                            child: RemindersBottomSheet(),
+                            child: MoodColorsBottomSheet(),
                           ),
-                        );
-                      }
-                    },
-                  ),
-                  GroupedSettingsToggleRow(
-                    title: AppConstants.onThisDay.tr,
-                    icon: Icons.history_rounded,
-                    palette: palette,
-                    value: controller.onThisDay.value,
-                    onChanged: controller.toggleOnThisDay,
-                  ),
-                  if (controller.onThisDay.value)
+                        ).then((_) {
+                          if (mounted) _moodDotsRevision.value++;
+                        });
+                      },
+                    ),
                     GroupedSettingsRow(
-                      title: AppConstants.excludeEntries.tr,
-                      icon: Icons.notifications_off_rounded,
+                      title: AppConstants.language.tr,
+                      icon: Icons.language_rounded,
                       palette: palette,
+                      trailing: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: 130.w),
+                        child: Text(
+                          AppTranslations.displayNameForCode(
+                            controller.localeCode.value,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.secondaryText,
+                            fontSize: 14.sp,
+                            fontFamily: AppConstants.font,
+                          ),
+                        ),
+                      ),
                       onTap: () {
                         showCupertinoModalBottomSheet(
                           context: context,
                           expand: true,
                           backgroundColor: Colors.transparent,
-                          builder: (context) => SafeArea(
+                          builder: (context) => const SafeArea(
                             bottom: false,
-                            child: ExcludeEntriesBottomSheet(
-                              initialExcludedIds:
-                                  controller.excludedOnThisDayEntries,
-                              onSave: controller.updateExcludedEntries,
-                            ),
+                            child: LanguageBottomSheet(),
                           ),
                         );
                       },
                     ),
-                ],
-              ),
-              SizedBox(height: 22.h),
-
-              // 2. Drafts (Inline Auto-delete Management)
-              GroupedSettingsSection(
-                palette: palette,
-                children: [
-                  AutoDeleteDraftsTile(
-                    days: autoDeleteDays,
-                    palette: palette,
-                    onDaysChanged: (days, {debounceReload = false}) {
-                      controller.setAutoDeleteDrafts(
-                        days,
-                        showToast: false,
-                        debounceReload: debounceReload,
-                      );
-                    },
-                  ),
-                ],
-              ),
-              SizedBox(height: 22.h),
-
-              // 3. Encryption & Lock
-              GroupedSettingsSection(
-                palette: palette,
-                children: [
-                  GroupedSettingsToggleRow(
-                    title: AppConstants.databaseEncryption.tr,
-                    subtitle: AppConstants.databaseEncryptionDesc.tr,
-                    icon: Icons.enhanced_encryption_rounded,
-                    palette: palette,
-                    value: controller.dbEncryption.value,
-                    onChanged: controller.toggleDatabaseEncryption,
-                  ),
-                  if (controller.dbEncryption.value) ...[
-                    GroupedSettingsRow(
-                      title: AppConstants.changeMasterPassword.tr,
-                      icon: Icons.password_rounded,
-                      palette: palette,
-                      onTap: controller.changeMasterPassword,
-                    ),
-                    if (controller.canUseBiometrics.value)
-                      GroupedSettingsToggleRow(
-                        title: AppConstants.biometricUnlock.tr,
-                        icon: Icons.fingerprint_rounded,
-                        palette: palette,
-                        value: controller.biometricUnlock.value,
-                        onChanged: controller.toggleBiometricUnlock,
-                      ),
-                  ] else ...[
                     GroupedSettingsToggleRow(
-                      title: AppConstants.appLock.tr,
-                      icon: Icons.lock_rounded,
+                      title: AppConstants.pitchBlack.tr,
+                      icon: Icons.nightlight_rounded,
                       palette: palette,
-                      value: controller.appLock.value,
-                      onChanged: controller.toggleAppLock,
+                      value: isPitchBlack,
+                      onChanged: controller.togglePitchBlack,
                     ),
-                    if (controller.appLock.value)
-                      GroupedSettingsRow(
-                        title: AppConstants.changePin.tr,
-                        icon: Icons.password_rounded,
-                        palette: palette,
-                        onTap: controller.changePin,
-                      ),
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.purpleTint.tr,
+                      icon: Icons.tonality_rounded,
+                      palette: palette,
+                      value: usePurpleTint,
+                      onChanged: controller.togglePurpleTint,
+                    ),
                   ],
-                ],
-              ),
-              SizedBox(height: 22.h),
-
-              // 4. Stats
-              GroupedSettingsSection(
-                palette: palette,
-                children: [
-                  GroupedSettingsToggleRow(
-                    title: AppConstants.hideHomeStats.tr,
-                    icon: Icons.visibility_off_rounded,
-                    palette: palette,
-                    value: controller.hideHomeStats.value,
-                    onChanged: controller.toggleHideHomeStats,
-                  ),
-                  GroupedSettingsToggleRow(
-                    title: AppConstants.hideInsightsStats.tr,
-                    icon: Icons.insights_rounded,
-                    palette: palette,
-                    value: controller.hideInsightsStats.value,
-                    onChanged: controller.toggleHideInsightsStats,
-                  ),
-                ],
-              ),
-              SizedBox(height: 22.h),
-
-              // 5. Appearance & Language
-              GroupedSettingsSection(
-                palette: palette,
-                children: [
-                  GroupedSettingsSegmentedTile<String>(
-                    title: AppConstants.theme.tr,
-                    valueLabel: _themeLabel(controller.theme.value),
-                    icon: Icons.brightness_6_rounded,
-                    palette: palette,
-                    groupValue: controller.theme.value,
-                    options: {
-                      AppConstants.themeSystem: AppConstants.themeSystem.tr,
-                      AppConstants.themeLight: AppConstants.themeLight.tr,
-                      AppConstants.themeDark: AppConstants.themeDark.tr,
-                    },
-                    onChanged: (value) {
-                      controller.changeTheme(value, showToast: false);
-                    },
-                  ),
-                  GroupedSettingsRow(
-                    title: AppConstants.moodColors.tr,
-                    icon: Icons.palette_rounded,
-                    palette: palette,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(
-                        MoodHelper.palettes.length,
-                        (i) => Container(
-                          margin: EdgeInsetsDirectional.only(end: 3.w),
-                          width: 8.w,
-                          height: 8.w,
-                          decoration: BoxDecoration(
-                            color: MoodHelper.getAccentColor(i),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ),
-                    onTap: () {
-                      showCupertinoModalBottomSheet(
-                        context: context,
-                        expand: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (context) => const SafeArea(
-                          bottom: false,
-                          child: MoodColorsBottomSheet(),
-                        ),
-                      ).then((_) {
-                        if (mounted) setState(() {});
-                      });
-                    },
-                  ),
-                  GroupedSettingsRow(
-                    title: AppConstants.language.tr,
-                    icon: Icons.language_rounded,
-                    palette: palette,
-                    trailing: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: 130.w),
-                      child: Text(
-                        AppTranslations.displayNameForCode(
-                          controller.localeCode.value,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: palette.secondaryText,
-                          fontSize: 14.sp,
-                          fontFamily: AppConstants.font,
-                        ),
-                      ),
-                    ),
-                    onTap: () {
-                      showCupertinoModalBottomSheet(
-                        context: context,
-                        expand: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (context) => const SafeArea(
-                          bottom: false,
-                          child: LanguageBottomSheet(),
-                        ),
-                      );
-                    },
-                  ),
-                  GroupedSettingsToggleRow(
-                    title: AppConstants.pitchBlack.tr,
-                    icon: Icons.nightlight_rounded,
-                    palette: palette,
-                    value: controller.pitchBlack.value,
-                    onChanged: controller.togglePitchBlack,
-                  ),
-                  GroupedSettingsToggleRow(
-                    title: AppConstants.purpleTint.tr,
-                    icon: Icons.tonality_rounded,
-                    palette: palette,
-                    value: controller.purpleTint.value,
-                    onChanged: controller.togglePurpleTint,
-                  ),
-                ],
+                ),
               ),
               SizedBox(height: 22.h),
 

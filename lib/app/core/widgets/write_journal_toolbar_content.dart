@@ -33,7 +33,6 @@ import 'package:photo_manager/photo_manager.dart' hide LatLng;
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 import 'package:open_jot/app/core/widgets/progressive_edge_blur.dart';
 import 'package:record/record.dart';
-import 'package:shimmer/shimmer.dart';
 
 class WriteJournalToolbarContent extends StatefulWidget {
   const WriteJournalToolbarContent({
@@ -74,9 +73,11 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   int _selectedSegment = 0;
   PermissionStatus? _permissionStatus;
   Map<DateTime, List<AssetEntity>> _groupedAssets = {};
+  List<DateTime> _sortedDates = const <DateTime>[];
   bool _isLoading = false;
   bool _isLoadingMore = false;
   final List<AssetEntity> _selectedAssets = [];
+  final Set<String> _selectedAssetIds = <String>{};
 
   // Folder & Pagination Variables
   int _currentPage = 0;
@@ -126,11 +127,13 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   void clearUnsavedContent() {
     setState(() {
       _selectedAssets.clear();
+      _selectedAssetIds.clear();
     });
     _audioRecorderKey.currentState?.discardRecording(showDialog: false);
   }
 
   void _onScroll() {
+    if (widget.selectedToolbarIcon != Icons.image_rounded) return;
     if (!widget.scrollController.hasClients) return;
     final position = widget.scrollController.position;
     if (position.pixels >= position.maxScrollExtent - 200) {
@@ -160,6 +163,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
       } else {
         _isLoading = true;
         _groupedAssets = {};
+        _sortedDates = const <DateTime>[];
         _currentPage = 0;
         _hasMore = true;
       }
@@ -206,7 +210,15 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
       _selectedAlbum ??= _albums.firstWhere((a) => a.isAll, orElse: () => _albums.first);
     }
 
-    if (_selectedAlbum == null) return;
+    if (_selectedAlbum == null) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+        });
+      }
+      return;
+    }
 
     final start = _currentPage * _pageSize;
     final end = start + _pageSize;
@@ -226,10 +238,13 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         );
         grouped.putIfAbsent(date, () => []).add(asset);
       }
+      final nextSortedDates = grouped.keys.toList()
+        ..sort((a, b) => b.compareTo(a));
 
       if (mounted) {
         setState(() {
           _groupedAssets = grouped;
+          _sortedDates = nextSortedDates;
           _currentPage++;
         });
       }
@@ -296,6 +311,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         onRemove: (item) {
           setState(() {
             _selectedAssets.removeWhere((asset) => asset.id == item.id);
+            _selectedAssetIds.remove(item.id);
           });
         },
       ),
@@ -632,7 +648,8 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         ],
       );
     } else {
-      content = Column(
+      final mediaHeader = Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -684,6 +701,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                     setState(() {
                       _selectedSegment = value;
                       _selectedAssets.clear();
+                      _selectedAssetIds.clear();
                       _albums.clear();
                       _selectedAlbum = null;
                     });
@@ -699,7 +717,21 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
             _buildAlbumChips(colors),
             SizedBox(height: 12.h),
           ],
-          Expanded(
+        ],
+      );
+      content = LayoutBuilder(
+        builder: (context, constraints) {
+          return Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                child: SingleChildScrollView(
+                  primary: false,
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: mediaHeader,
+                ),
+              ),
+              Expanded(
             child: RepaintBoundary(
               child: Stack(
                 children: [
@@ -793,6 +825,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                               widget.onAssetsSelected?.call(_selectedAssets);
                               setState(() {
                                 _selectedAssets.clear();
+                                _selectedAssetIds.clear();
                               });
                             },
                             child: Row(
@@ -896,6 +929,8 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
           ),
         ],
       );
+        },
+      );
     }
 
     return KeyedSubtree(
@@ -914,15 +949,11 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
           mainAxisSpacing: 4,
         ),
         delegate: SliverChildBuilderDelegate(
-              (context, index) {
-            return Shimmer.fromColors(
-              baseColor: colors.grey3,
-              highlightColor: colors.grey4,
-              child: ClipRRect(
+          (context, index) {
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.grey4,
                 borderRadius: BorderRadius.circular(8.r),
-                child: Container(
-                  color: colors.grey3,
-                ),
               ),
             );
           },
@@ -933,13 +964,13 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   }
 
   List<Widget> _buildMediaSlivers(AppThemeColors colors) {
-    final sortedDates = _groupedAssets.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
+    final sortedDates = _sortedDates;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final overlayColor =
     (isDark ? colors.grey7 : colors.grey10).withOpacity(0.5);
     final onOverlayColor = isDark ? colors.grey10 : colors.grey7;
+    final primaryColor = Theme.of(context).primaryColor;
 
     final slivers = <Widget>[];
 
@@ -980,7 +1011,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                 }
 
                 final asset = assetsForDate[index];
-                final isSelected = _selectedAssets.contains(asset);
+                final isSelected = _selectedAssetIds.contains(asset.id);
 
                 Widget child;
                 if (asset.type == AssetType.audio) {
@@ -989,50 +1020,47 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                   child = AssetThumbnailItem(asset: asset, colors: colors);
                 }
 
-                return AnimatedGridItem(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (isSelected) {
-                          _selectedAssets.remove(asset);
-                        } else {
-                          _selectedAssets.add(asset);
-                        }
-                      });
-                    },
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8.r),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          child,
-                          AnimatedOpacity(
-                            duration: const Duration(milliseconds: 200),
-                            opacity: isSelected ? 1.0 : 0.0,
-                            curve: Curves.easeOut,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: overlayColor,
-                                border: Border.all(
-                                  color: Theme.of(context).primaryColor,
-                                  width: 1.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8.r),
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedAssetIds.remove(asset.id);
+                        _selectedAssets.removeWhere((a) => a.id == asset.id);
+                      } else {
+                        _selectedAssetIds.add(asset.id);
+                        _selectedAssets.add(asset);
+                      }
+                    });
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8.r),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        child,
+                        if (isSelected)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: overlayColor,
+                              border: Border.all(
+                                color: primaryColor,
+                                width: 1.5,
                               ),
-                              child: Icon(
-                                Icons.check_circle,
-                                color: onOverlayColor,
-                                size: 24.sp,
-                              ),
+                              borderRadius: BorderRadius.circular(8.r),
+                            ),
+                            child: Icon(
+                              Icons.check_circle,
+                              color: onOverlayColor,
+                              size: 24.sp,
                             ),
                           ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
                 );
               },
               childCount: _groupedAssets[date]?.length ?? 0,
+              addAutomaticKeepAlives: false,
             ),
           ),
         ),
@@ -1268,14 +1296,17 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
   bool _isStopped = false;
   bool _isPlayingPreview = false;
   String? _recordingPath;
-  Duration _recordingDuration = Duration.zero;
-  Duration _playbackPosition = Duration.zero;
+  final ValueNotifier<Duration> _recordingDurationNotifier =
+      ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<Duration> _playbackPositionNotifier =
+      ValueNotifier<Duration>(Duration.zero);
   Timer? _timer;
   Timer? _amplitudeTimer;
   StreamSubscription? _playerStateSubscription;
   StreamSubscription? _positionSubscription;
   StreamSubscription? _durationSubscription;
-  List<double> _liveEqualizerLevels = List<double>.filled(_liveBarCount, 0.06);
+  final ValueNotifier<List<double>> _liveEqualizerNotifier =
+      ValueNotifier<List<double>>(List<double>.filled(_liveBarCount, 0.06));
   final List<double> _recordedAmplitudes = [];
   List<double> _playbackSpectrumBars = List<double>.filled(_playbackBarCount, 0.08);
 
@@ -1289,9 +1320,9 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
         _audioPlayer.onPlayerStateChanged.listen((state) {
           if (mounted) {
             if (state == PlayerState.completed) {
+              _playbackPositionNotifier.value = Duration.zero;
               setState(() {
                 _isPlayingPreview = false;
-                _playbackPosition = Duration.zero;
               });
             } else {
               setState(() {
@@ -1303,17 +1334,13 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
 
     _positionSubscription = _audioPlayer.onPositionChanged.listen((position) {
       if (mounted) {
-        setState(() {
-          _playbackPosition = position;
-        });
+        _playbackPositionNotifier.value = position;
       }
     });
 
     _durationSubscription = _audioPlayer.onDurationChanged.listen((duration) {
       if (mounted && duration > Duration.zero) {
-        setState(() {
-          _recordingDuration = duration;
-        });
+        _recordingDurationNotifier.value = duration;
       }
     });
   }
@@ -1327,6 +1354,9 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
     _playerStateSubscription?.cancel();
     _positionSubscription?.cancel();
     _durationSubscription?.cancel();
+    _recordingDurationNotifier.dispose();
+    _playbackPositionNotifier.dispose();
+    _liveEqualizerNotifier.dispose();
     super.dispose();
   }
 
@@ -1346,13 +1376,12 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
         final amp = await _audioRecorder.getAmplitude();
         final level = AudioSpectrumWaveform.normalizeDb(amp.current);
         if (!mounted || !_isRecording || _isPaused) return;
-        setState(() {
-          _recordedAmplitudes.add(level);
-          _liveEqualizerLevels = [
-            ..._liveEqualizerLevels.sublist(1),
-            level.clamp(0.06, 1.0),
-          ];
-        });
+        _recordedAmplitudes.add(level);
+        final prev = _liveEqualizerNotifier.value;
+        _liveEqualizerNotifier.value = [
+          ...prev.sublist(1),
+          level.clamp(0.06, 1.0),
+        ];
       } catch (_) {
         // Ignore transient recorder amplitude read errors during state switches.
       }
@@ -1374,15 +1403,15 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
         '${mediaDir.path}/OpenJot_recording_${DateTime.now().millisecondsSinceEpoch}.m4a';
 
     await _audioRecorder.start(const RecordConfig(), path: path);
+    _recordingDurationNotifier.value = Duration.zero;
+    _playbackPositionNotifier.value = Duration.zero;
+    _recordedAmplitudes.clear();
+    _liveEqualizerNotifier.value = List<double>.filled(_liveBarCount, 0.06);
     setState(() {
       _isRecording = true;
       _isPaused = false;
       _isStopped = false;
       _recordingPath = path;
-      _recordingDuration = Duration.zero;
-      _playbackPosition = Duration.zero;
-      _recordedAmplitudes.clear();
-      _liveEqualizerLevels = List<double>.filled(_liveBarCount, 0.06);
       _playbackSpectrumBars = List<double>.filled(_playbackBarCount, 0.08);
     });
     _startTimer();
@@ -1426,12 +1455,12 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
         downsampled,
       );
     }
+    _playbackPositionNotifier.value = Duration.zero;
     setState(() {
       _isRecording = false;
       _isPaused = false;
       _isStopped = true;
       _recordingPath = path;
-      _playbackPosition = Duration.zero;
       _playbackSpectrumBars = downsampled;
     });
   }
@@ -1440,9 +1469,7 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
       if (mounted) {
-        setState(() {
-          _recordingDuration += const Duration(seconds: 1);
-        });
+        _recordingDurationNotifier.value += const Duration(seconds: 1);
       }
     });
   }
@@ -1457,9 +1484,9 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
       }
     } else if (_recordingPath != null) {
       await _audioPlayer.play(DeviceFileSource(_recordingPath!));
-      if (_playbackPosition > Duration.zero &&
-          _playbackPosition < _recordingDuration) {
-        await _audioPlayer.seek(_playbackPosition);
+      final pos = _playbackPositionNotifier.value;
+      if (pos > Duration.zero && pos < _recordingDurationNotifier.value) {
+        await _audioPlayer.seek(pos);
       }
       if (mounted) {
         setState(() {
@@ -1470,18 +1497,17 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
   }
 
   void _seekToProgress(double progress) {
-    if (_recordingDuration <= Duration.zero) return;
-    final targetMs = (_recordingDuration.inMilliseconds * progress).round();
+    final dur = _recordingDurationNotifier.value;
+    if (dur <= Duration.zero) return;
+    final targetMs = (dur.inMilliseconds * progress).round();
     final target = Duration(milliseconds: targetMs);
-    setState(() {
-      _playbackPosition = target;
-    });
+    _playbackPositionNotifier.value = target;
     unawaited(_audioPlayer.seek(target));
   }
 
   void _addRecording() {
     if (_recordingPath != null) {
-      widget.onRecordingComplete(_recordingPath!, _recordingDuration);
+      widget.onRecordingComplete(_recordingPath!, _recordingDurationNotifier.value);
       _resetStateForNewRecording();
     }
   }
@@ -1529,24 +1555,26 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
         );
       }
       final file = File(_recordingPath!);
-      if (file.existsSync()) {
-        file.delete();
-      }
+      unawaited(
+        file.exists().then((exists) async {
+          if (exists) await file.delete();
+        }),
+      );
     }
     _resetStateForNewRecording();
   }
 
   void _resetStateForNewRecording() {
+    _recordingDurationNotifier.value = Duration.zero;
+    _playbackPositionNotifier.value = Duration.zero;
+    _recordedAmplitudes.clear();
+    _liveEqualizerNotifier.value = List<double>.filled(_liveBarCount, 0.06);
     setState(() {
       _isRecording = false;
       _isPaused = false;
       _isStopped = false;
       _isPlayingPreview = false;
       _recordingPath = null;
-      _recordingDuration = Duration.zero;
-      _playbackPosition = Duration.zero;
-      _recordedAmplitudes.clear();
-      _liveEqualizerLevels = List<double>.filled(_liveBarCount, 0.06);
       _playbackSpectrumBars = List<double>.filled(_playbackBarCount, 0.08);
     });
   }
@@ -1554,10 +1582,6 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
   @override
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
-    final double playbackProgress = _recordingDuration.inMilliseconds > 0
-        ? (_playbackPosition.inMilliseconds / _recordingDuration.inMilliseconds)
-            .clamp(0.0, 1.0)
-        : 0.0;
 
     return CustomScrollView(
       controller: widget.scrollController,
@@ -1600,16 +1624,22 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
                     ),
                   ),
                   SizedBox(height: 4.h),
-                  Text(
-                    '${_formatDuration(_playbackPosition)} / ${_formatDuration(_recordingDuration)}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      fontSize: 18.sp,
-                      color: colors.grey10,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [ui.FontFeature.tabularFigures()],
-                      decoration: TextDecoration.none,
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _playbackPositionNotifier,
+                    builder: (context, pos, _) => ValueListenableBuilder<Duration>(
+                      valueListenable: _recordingDurationNotifier,
+                      builder: (context, dur, _) => Text(
+                        '${_formatDuration(pos)} / ${_formatDuration(dur)}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          fontSize: 18.sp,
+                          color: colors.grey10,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [ui.FontFeature.tabularFigures()],
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
                     ),
                   ),
                 ] else if (_isRecording) ...[
@@ -1628,30 +1658,36 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
                     ),
                   ),
                   SizedBox(height: 4.h),
-                  Text(
-                    _formatDuration(_recordingDuration),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      fontSize: 18.sp,
-                      color: colors.grey10,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [ui.FontFeature.tabularFigures()],
-                      decoration: TextDecoration.none,
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _recordingDurationNotifier,
+                    builder: (context, dur, _) => Text(
+                      _formatDuration(dur),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 18.sp,
+                        color: colors.grey10,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [ui.FontFeature.tabularFigures()],
+                        decoration: TextDecoration.none,
+                      ),
                     ),
                   ),
                 ] else ...[
                   SizedBox(height: 16.h),
-                  Text(
-                    _formatDuration(_recordingDuration),
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      fontSize: 15.sp,
-                      color: colors.grey1,
-                      fontWeight: FontWeight.w500,
-                      fontFeatures: const [ui.FontFeature.tabularFigures()],
-                      decoration: TextDecoration.none,
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _recordingDurationNotifier,
+                    builder: (context, dur, _) => Text(
+                      _formatDuration(dur),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 15.sp,
+                        color: colors.grey1,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [ui.FontFeature.tabularFigures()],
+                        decoration: TextDecoration.none,
+                      ),
                     ),
                   ),
                 ],
@@ -1660,22 +1696,40 @@ class AudioRecorderViewState extends State<AudioRecorderView> {
                     child: Padding(
                       padding: EdgeInsets.symmetric(horizontal: 8.w),
                       child: _isStopped
-                          ? AudioSpectrumWaveform(
-                              levels: _playbackSpectrumBars,
-                              progress: playbackProgress,
-                              activeColor: colors.grey10,
-                              inactiveColor: colors.grey3,
-                              playheadColor: _appleRecordRed,
-                              height: 92.h,
-                              onSeek: _seekToProgress,
+                          ? ValueListenableBuilder<Duration>(
+                              valueListenable: _playbackPositionNotifier,
+                              builder: (context, pos, _) =>
+                                  ValueListenableBuilder<Duration>(
+                                valueListenable: _recordingDurationNotifier,
+                                builder: (context, dur, _) {
+                                  final progress = dur.inMilliseconds > 0
+                                      ? (pos.inMilliseconds / dur.inMilliseconds)
+                                          .clamp(0.0, 1.0)
+                                      : 0.0;
+                                  return AudioSpectrumWaveform(
+                                    levels: _playbackSpectrumBars,
+                                    progress: progress,
+                                    activeColor: colors.grey10,
+                                    inactiveColor: colors.grey3,
+                                    playheadColor: _appleRecordRed,
+                                    height: 92.h,
+                                    onSeek: _seekToProgress,
+                                  );
+                                },
+                              ),
                             )
                           : _isRecording
-                              ? AudioSpectrumWaveform(
-                                  levels: _liveEqualizerLevels,
-                                  activeColor:
-                                      _isPaused ? colors.grey1 : _appleRecordRed,
-                                  inactiveColor: colors.grey3,
-                                  height: 92.h,
+                              ? ValueListenableBuilder<List<double>>(
+                                  valueListenable: _liveEqualizerNotifier,
+                                  builder: (context, levels, _) =>
+                                      AudioSpectrumWaveform(
+                                    levels: levels,
+                                    activeColor: _isPaused
+                                        ? colors.grey1
+                                        : _appleRecordRed,
+                                    inactiveColor: colors.grey3,
+                                    height: 92.h,
+                                  ),
                                 )
                               : Text(
                                   AppConstants.startAudioRecording.tr,
@@ -1866,10 +1920,10 @@ class MoodSelectorView extends StatefulWidget {
 
 class MoodSelectorViewState extends State<MoodSelectorView>
     with SingleTickerProviderStateMixin {
-  late int _currentMoodIndex;
+  late int _committedMoodIndex;
+  late int _previewMoodIndex;
   late double _washStart;
   late double _washEnd;
-  late double _washValue;
   late final AnimationController _washController;
 
   static const List<Map<String, String>> _moods = AppConstants.moods;
@@ -1877,14 +1931,16 @@ class MoodSelectorViewState extends State<MoodSelectorView>
   @override
   void initState() {
     super.initState();
-    _currentMoodIndex = widget.initialMoodIndex ?? 3;
-    _washValue = _currentMoodIndex.toDouble();
-    _washStart = _washValue;
-    _washEnd = _washValue;
+    _committedMoodIndex =
+        (widget.initialMoodIndex ?? 3).clamp(0, _moods.length - 1);
+    _previewMoodIndex = _committedMoodIndex;
+    final initial = _committedMoodIndex.toDouble();
+    _washStart = initial;
+    _washEnd = initial;
     _washController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 420),
-    )..addListener(_onWashTick);
+    );
     if (widget.initialMoodIndex == null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -1894,16 +1950,57 @@ class MoodSelectorViewState extends State<MoodSelectorView>
     }
   }
 
-  void _onWashTick() {
+  @override
+  void didUpdateWidget(covariant MoodSelectorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final incoming = widget.initialMoodIndex;
+    if (incoming != oldWidget.initialMoodIndex &&
+        incoming != null &&
+        incoming != _committedMoodIndex) {
+      final clamped = incoming.clamp(0, _moods.length - 1);
+      _committedMoodIndex = clamped;
+      _updatePreviewMood(clamped);
+    }
+  }
+
+  double get _currentWashValue {
     final t = Curves.easeOutCubic.transform(_washController.value);
+    return _washStart + (_washEnd - _washStart) * t;
+  }
+
+  void _animateWashTo(int targetIndex) {
+    _washStart = _currentWashValue;
+    _washEnd = targetIndex.toDouble();
+    unawaited(_washController.forward(from: 0.0));
+  }
+
+  void _updatePreviewMood(int index) {
+    final clamped = index.clamp(0, _moods.length - 1);
+    if (clamped == _previewMoodIndex) return;
     setState(() {
-      _washValue = _washStart + (_washEnd - _washStart) * t;
+      _previewMoodIndex = clamped;
+      _animateWashTo(clamped);
     });
+  }
+
+  void _commitMood(int index) {
+    final clamped = index.clamp(0, _moods.length - 1);
+    final commitChanged = clamped != _committedMoodIndex;
+    final previewChanged = clamped != _previewMoodIndex;
+    if (commitChanged) {
+      _committedMoodIndex = clamped;
+      widget.onMoodChanged?.call(clamped);
+    }
+    if (previewChanged) {
+      setState(() {
+        _previewMoodIndex = clamped;
+        _animateWashTo(clamped);
+      });
+    }
   }
 
   @override
   void dispose() {
-    _washController.removeListener(_onWashTick);
     _washController.dispose();
     super.dispose();
   }
@@ -1912,15 +2009,22 @@ class MoodSelectorViewState extends State<MoodSelectorView>
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final moodIndex = _previewMoodIndex.clamp(0, _moods.length - 1);
+    final selectedMood = _moods[moodIndex];
 
-    // Continuous mood index for fluid background wash interpolation.
-    final double displayIndex = _washValue.clamp(0.0, 6.0);
+    final bloubEmote = AnimatedBloubMood(
+      moodProgress: moodIndex.toDouble(),
+      size: 180.w,
+    );
+
+    return AnimatedBuilder(
+      animation: _washController,
+      child: bloubEmote,
+      builder: (context, cachedEmote) {
+        final double displayIndex = _currentWashValue.clamp(0.0, 6.0);
     final int floorIndex = displayIndex.floor();
     final int ceilIndex = displayIndex.ceil();
     final double t = displayIndex - floorIndex;
-
-    final moodIndex = _currentMoodIndex.clamp(0, _moods.length - 1);
-    final selectedMood = _moods[moodIndex];
 
     final floorPalette = MoodHelper.getMoodThemeColors(floorIndex, colors, isDark);
     final ceilPalette = floorIndex == ceilIndex
@@ -2025,29 +2129,27 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                               child: Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  // Lightweight radial halo behind Bloub (no expensive blur pass)
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      gradient: RadialGradient(
-                                        colors: [
-                                          currentAccent.withValues(
-                                            alpha: isDark ? 0.30 : 0.18,
-                                          ),
-                                          currentAccent.withValues(alpha: 0.0),
-                                        ],
-                                        stops: const [0.15, 1.0],
+                                  RepaintBoundary(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: RadialGradient(
+                                          colors: [
+                                            currentAccent.withValues(
+                                              alpha: isDark ? 0.30 : 0.18,
+                                            ),
+                                            currentAccent.withValues(alpha: 0.0),
+                                          ],
+                                          stops: const [0.15, 1.0],
+                                        ),
+                                      ),
+                                      child: SizedBox(
+                                        width: 240.w,
+                                        height: 240.w,
                                       ),
                                     ),
-                                    child: SizedBox(
-                                      width: 240.w,
-                                      height: 240.w,
-                                    ),
                                   ),
-                                  AnimatedBloubMood(
-                                    moodProgress: moodIndex.toDouble(),
-                                    size: 180.w,
-                                  ),
+                                  cachedEmote!,
                                 ],
                               ),
                             ),
@@ -2106,7 +2208,7 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                           min: 0,
                           max: 6,
                           divisions: 6,
-                          initialValue: _currentMoodIndex.toDouble(),
+                          initialValue: _committedMoodIndex.toDouble(),
                           markLastSelected: true,
                           commitOnStop: true,
                           showValueTooltip: false,
@@ -2127,18 +2229,14 @@ class MoodSelectorViewState extends State<MoodSelectorView>
                           inactiveDotColor: inactiveDotColor,
                           focusedTrackHeight: 54.h,
                           unfocusedTrackHeight: 50.h,
+                          onPreviewChanged: (value) {
+                            _updatePreviewMood(value.round());
+                          },
                           onChanged: (value) {
-                            final newIndex =
-                                value.round().clamp(0, _moods.length - 1);
-                            if (newIndex != _currentMoodIndex) {
-                              widget.onMoodChanged?.call(newIndex);
-                              setState(() {
-                                _currentMoodIndex = newIndex;
-                                _washStart = _washValue;
-                                _washEnd = newIndex.toDouble();
-                              });
-                              unawaited(_washController.forward(from: 0.0));
-                            }
+                            _commitMood(value.round());
+                          },
+                          onChangeEnd: (value) {
+                            _commitMood(value.round());
                           },
                         ),
                       ),
@@ -2176,57 +2274,7 @@ class MoodSelectorViewState extends State<MoodSelectorView>
         ],
       ),
     );
-  }
-}
-
-// NEW WIDGET: A reusable animation widget for grid items.
-class AnimatedGridItem extends StatefulWidget {
-  const AnimatedGridItem({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<AnimatedGridItem> createState() => _AnimatedGridItemState();
-}
-
-class _AnimatedGridItemState extends State<AnimatedGridItem>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _fadeAnimation;
-  late final Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
-
-    _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-    );
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-    );
-
-    unawaited(_controller.forward());
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _fadeAnimation,
-      child: ScaleTransition(
-        scale: _scaleAnimation,
-        child: widget.child,
-      ),
+      },
     );
   }
 }

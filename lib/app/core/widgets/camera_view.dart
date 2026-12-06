@@ -117,12 +117,14 @@ class _CameraViewState extends State<CameraView> {
                           alignment: Alignment.center,
                           children: [
                             Positioned.fill(
-                              child: FittedBox(
-                                fit: BoxFit.cover,
-                                clipBehavior: Clip.hardEdge,
-                                child: SizedBox(
-                                  width: cardWidth,
-                                  child: CameraPreview(controller),
+                              child: RepaintBoundary(
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  clipBehavior: Clip.hardEdge,
+                                  child: SizedBox(
+                                    width: cardWidth,
+                                    child: CameraPreview(controller),
+                                  ),
                                 ),
                               ),
                             ),
@@ -192,8 +194,13 @@ class _CameraViewState extends State<CameraView> {
               child: ColoredBox(
                 color: Colors.black,
                 child: Center(
-                  child: Image.file(
-                    File(_capturedImage!.path),
+                  child: Image(
+                    image: ResizeImage(
+                      FileImage(File(_capturedImage!.path)),
+                      width: 1080,
+                      height: 1080,
+                      policy: ResizeImagePolicy.fit,
+                    ),
                     fit: BoxFit.contain,
                   ),
                 ),

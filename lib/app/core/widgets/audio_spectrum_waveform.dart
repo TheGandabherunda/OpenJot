@@ -89,23 +89,43 @@ class AudioSpectrumWaveform extends StatelessWidget {
     return 'audio_waveform_${p.basename(filePath)}';
   }
 
+  static final Map<String, List<double>> _waveformCache =
+      <String, List<double>>{};
+  static final Map<String, List<double>> _fallbackCache =
+      <String, List<double>>{};
+  static const int _maxCachedWaveforms = 128;
+
   static void saveWaveform(HiveService hiveService, String filePath, List<double> bars) {
-    hiveService.settingsBox.put(storageKeyForPath(filePath), bars);
+    final key = storageKeyForPath(filePath);
+    _waveformCache[key] = List<double>.unmodifiable(bars);
+    if (_waveformCache.length > _maxCachedWaveforms) {
+      _waveformCache.remove(_waveformCache.keys.first);
+    }
+    hiveService.settingsBox.put(key, bars);
   }
 
   static List<double>? loadWaveform(HiveService hiveService, String filePath) {
-    final raw = hiveService.settingsBox.get(storageKeyForPath(filePath));
+    final key = storageKeyForPath(filePath);
+    final cached = _waveformCache[key];
+    if (cached != null) return cached;
+    final raw = hiveService.settingsBox.get(key);
     if (raw is List) {
-      return raw
-          .whereType<num>()
-          .map((e) => e.toDouble().clamp(0.05, 1.0))
-          .toList();
+      final parsed = List<double>.unmodifiable(
+        raw.whereType<num>().map((e) => e.toDouble().clamp(0.05, 1.0)),
+      );
+      if (_waveformCache.length >= _maxCachedWaveforms) {
+        _waveformCache.remove(_waveformCache.keys.first);
+      }
+      _waveformCache[key] = parsed;
+      return parsed;
     }
     return null;
   }
 
   static void deleteWaveform(HiveService hiveService, String filePath) {
-    hiveService.settingsBox.delete(storageKeyForPath(filePath));
+    final key = storageKeyForPath(filePath);
+    _waveformCache.remove(key);
+    hiveService.settingsBox.delete(key);
   }
 
   /// Deterministic wave contour fallback for legacy recordings created before
@@ -114,17 +134,25 @@ class AudioSpectrumWaveform extends StatelessWidget {
     String seedKey, {
     int targetCount = 36,
   }) {
+    final cacheKey = '$seedKey|$targetCount';
+    final cached = _fallbackCache[cacheKey];
+    if (cached != null) return cached;
+
     final seed = seedKey.hashCode;
-    final result = <double>[];
-    for (int i = 0; i < targetCount; i++) {
+    final result = List<double>.generate(targetCount, (i) {
       final phase = (seed & 0xFFFF) * 0.01 + i * 0.48;
       final envelope = math.sin((i / math.max(1, targetCount - 1)) * math.pi);
       final raw = 0.25 +
           0.35 * (0.5 + 0.5 * math.sin(phase)) +
           0.25 * (0.5 + 0.5 * math.cos(phase * 1.7 + 0.9));
-      result.add((raw * (0.45 + 0.55 * envelope)).clamp(0.12, 0.95));
+      return (raw * (0.45 + 0.55 * envelope)).clamp(0.12, 0.95);
+    }, growable: false);
+    if (_fallbackCache.length >= _maxCachedWaveforms) {
+      _fallbackCache.remove(_fallbackCache.keys.first);
     }
-    return result;
+    final unmodifiable = List<double>.unmodifiable(result);
+    _fallbackCache[cacheKey] = unmodifiable;
+    return unmodifiable;
   }
 
   void _emitSeek(BuildContext context, Offset localPosition) {
@@ -138,18 +166,20 @@ class AudioSpectrumWaveform extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final paint = SizedBox(
-      width: double.infinity,
-      height: height,
-      child: CustomPaint(
-        painter: _SpectrumPainter(
-          levels: levels,
-          progress: progress,
-          activeColor: activeColor,
-          inactiveColor: inactiveColor,
-          barWidth: barWidth,
-          minBarHeight: minBarHeight,
-          playheadColor: playheadColor ?? activeColor,
+    final paint = RepaintBoundary(
+      child: SizedBox(
+        width: double.infinity,
+        height: height,
+        child: CustomPaint(
+          painter: _SpectrumPainter(
+            levels: levels,
+            progress: progress,
+            activeColor: activeColor,
+            inactiveColor: inactiveColor,
+            barWidth: barWidth,
+            minBarHeight: minBarHeight,
+            playheadColor: playheadColor ?? activeColor,
+          ),
         ),
       ),
     );
@@ -174,6 +204,11 @@ class AudioSpectrumWaveform extends StatelessWidget {
 }
 
 class _SpectrumPainter extends CustomPainter {
+  static final Paint _barPaint = Paint()..style = PaintingStyle.fill;
+  static final Paint _playheadPaint = Paint()
+    ..strokeWidth = 2.0
+    ..strokeCap = StrokeCap.round;
+
   _SpectrumPainter({
     required this.levels,
     required this.progress,
@@ -203,9 +238,10 @@ class _SpectrumPainter extends CustomPainter {
     final double spacing = count > 1 ? usableWidth / (count - 1) : 0.0;
     final double effectiveBarWidth =
         count > 1 ? math.min(barWidth, spacing * 0.62) : barWidth;
+    final double halfBarWidth = effectiveBarWidth / 2;
+    final Radius barRadius = Radius.circular(halfBarWidth);
     final double startX = count > 1 ? barWidth / 2 : size.width / 2;
 
-    final paint = Paint()..style = PaintingStyle.fill;
     final double clampedProgress = (progress ?? 0.0).clamp(0.0, 1.0);
 
     for (int i = 0; i < count; i++) {
@@ -216,37 +252,38 @@ class _SpectrumPainter extends CustomPainter {
 
       if (progress != null) {
         final double barPos = count > 1 ? i / (count - 1) : 0.0;
-        paint.color = barPos <= clampedProgress ? activeColor : inactiveColor;
+        _barPaint.color =
+            barPos <= clampedProgress ? activeColor : inactiveColor;
       } else {
-        paint.color =
-            Color.lerp(inactiveColor, activeColor, (norm * 1.15).clamp(0.25, 1.0)) ??
-                activeColor;
+        _barPaint.color = Color.lerp(
+              inactiveColor,
+              activeColor,
+              (norm * 1.15).clamp(0.25, 1.0),
+            ) ??
+            activeColor;
       }
 
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTWH(
-            x - effectiveBarWidth / 2,
+            x - halfBarWidth,
             top,
             effectiveBarWidth,
             barH,
           ),
-          Radius.circular(effectiveBarWidth / 2),
+          barRadius,
         ),
-        paint,
+        _barPaint,
       );
     }
 
     if (progress != null) {
       final double playheadX = startX + clampedProgress * usableWidth;
-      final playheadPaint = Paint()
-        ..color = playheadColor
-        ..strokeWidth = 2.0
-        ..strokeCap = StrokeCap.round;
+      _playheadPaint.color = playheadColor;
       canvas.drawLine(
         Offset(playheadX, 2),
         Offset(playheadX, size.height - 2),
-        playheadPaint,
+        _playheadPaint,
       );
     }
   }
@@ -256,8 +293,13 @@ class _SpectrumPainter extends CustomPainter {
     if (oldDelegate.progress != progress ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.inactiveColor != inactiveColor ||
-        oldDelegate.playheadColor != playheadColor ||
-        oldDelegate.levels.length != levels.length) {
+        oldDelegate.playheadColor != playheadColor) {
+      return true;
+    }
+    if (identical(oldDelegate.levels, levels)) {
+      return false;
+    }
+    if (oldDelegate.levels.length != levels.length) {
       return true;
     }
     for (int i = 0; i < levels.length; i++) {

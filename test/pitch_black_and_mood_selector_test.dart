@@ -215,7 +215,7 @@ void main() {
     });
 
     testWidgets(
-        'MoodSelectorView keeps mood unchanged while dragging and updates upon stop',
+        'MoodSelectorView previews mood inside modal while dragging and commits outside only upon stop',
         (tester) async {
       tester.view.physicalSize = const Size(390 * 2, 844 * 2);
       tester.view.devicePixelRatio = 2.0;
@@ -246,17 +246,25 @@ void main() {
       );
       await tester.pump();
       await gesture.moveBy(const Offset(160, 0));
-      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
 
-      // Still showing Slightly Unpleasant while sliding across stops.
+      // Outside callback must NOT update while sliding, while inside the modal
+      // the preview already switches away from Slightly Unpleasant.
       expect(reportedMoods, isEmpty);
-      expect(find.text(AppConstants.slightlyUnpleasant), findsOneWidget);
+      expect(find.text(AppConstants.slightlyUnpleasant), findsNothing);
+      expect(
+        find.text(AppConstants.moods[5]['label']!).evaluate().isNotEmpty ||
+            find.text(AppConstants.moods[4]['label']!).evaluate().isNotEmpty ||
+            find.text(AppConstants.moods[6]['label']!).evaluate().isNotEmpty,
+        isTrue,
+      );
 
       await gesture.up();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      expect(reportedMoods, isNotEmpty);
+      expect(reportedMoods, hasLength(1));
       final committed = reportedMoods.single!;
       expect(committed, greaterThanOrEqualTo(4));
       expect(find.text(AppConstants.moods[committed]['label']!), findsOneWidget);

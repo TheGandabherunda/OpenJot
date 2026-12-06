@@ -37,8 +37,8 @@ class _LocationCardContentState extends State<LocationCardContent> {
   static const double _regularTileDrawSize = 320.0;
   static const int _compactCanvasSize = 560;
   static const double _compactTileDrawSize = 380.0;
-  static const int _maxCachedMaps = 40;
-  static const int _maxCachedTiles = 120;
+  static const int _maxCachedMaps = 20;
+  static const int _maxCachedTiles = 48;
   static const Color _mapBaseColor = Color(0xFFF2EFE9);
 
   static final LinkedHashMap<String, ui.Image> _renderedMapCache =
@@ -231,45 +231,51 @@ class _LocationCardContentState extends State<LocationCardContent> {
       final baseImage = await basePicture.toImage(canvasWidth, canvasHeight);
       basePicture.dispose();
 
-      // 2. Bake subtle radial edge blur into a single flat texture so scrolling
-      //    never pays per-frame blur or BackdropFilter readback costs.
-      final finalRecorder = ui.PictureRecorder();
-      final finalCanvas = Canvas(finalRecorder, bounds);
-      finalCanvas.drawImage(baseImage, Offset.zero, Paint());
+      final ui.Image finalImage;
+      try {
+        // 2. Bake subtle radial edge blur into a single flat texture so scrolling
+        //    never pays per-frame blur or BackdropFilter readback costs.
+        final finalRecorder = ui.PictureRecorder();
+        final finalCanvas = Canvas(finalRecorder, bounds);
+        finalCanvas.drawImage(baseImage, Offset.zero, Paint());
 
-      finalCanvas.saveLayer(bounds, Paint());
-      finalCanvas.drawImage(
-        baseImage,
-        Offset.zero,
-        Paint()
-          ..imageFilter = ui.ImageFilter.blur(
-            sigmaX: 6.5,
-            sigmaY: 6.5,
-            tileMode: ui.TileMode.clamp,
-          ),
-      );
-      finalCanvas.drawRect(
-        bounds,
-        Paint()
-          ..blendMode = BlendMode.dstIn
-          ..shader = ui.Gradient.radial(
-            Offset(halfW, halfH),
-            canvasWidth * 0.48,
-            const [
-              Color(0x00FFFFFF),
-              Color(0x00FFFFFF),
-              Color(0xFFFFFFFF),
-            ],
-            const [0.0, 0.46, 1.0],
-          ),
-      );
-      finalCanvas.restore();
-      baseImage.dispose();
+        finalCanvas.saveLayer(bounds, Paint());
+        finalCanvas.drawImage(
+          baseImage,
+          Offset.zero,
+          Paint()
+            ..imageFilter = ui.ImageFilter.blur(
+              sigmaX: 6.5,
+              sigmaY: 6.5,
+              tileMode: ui.TileMode.clamp,
+            ),
+        );
+        finalCanvas.drawRect(
+          bounds,
+          Paint()
+            ..blendMode = BlendMode.dstIn
+            ..shader = ui.Gradient.radial(
+              Offset(halfW, halfH),
+              canvasWidth * 0.48,
+              const [
+                Color(0x00FFFFFF),
+                Color(0x00FFFFFF),
+                Color(0xFFFFFFFF),
+              ],
+              const [0.0, 0.46, 1.0],
+            ),
+        );
+        finalCanvas.restore();
 
-      final finalPicture = finalRecorder.endRecording();
-      final finalImage =
-          await finalPicture.toImage(canvasWidth, canvasHeight);
-      finalPicture.dispose();
+        final finalPicture = finalRecorder.endRecording();
+        try {
+          finalImage = await finalPicture.toImage(canvasWidth, canvasHeight);
+        } finally {
+          finalPicture.dispose();
+        }
+      } finally {
+        baseImage.dispose();
+      }
 
       if (_renderedMapCache.length >= _maxCachedMaps) {
         final oldestKey = _renderedMapCache.keys.first;
@@ -285,8 +291,11 @@ class _LocationCardContentState extends State<LocationCardContent> {
 
   static Future<ui.Image?> _fetchTile(int z, int x, int y) {
     final key = '$z/$x/$y';
-    final cached = _tileCache[key];
-    if (cached != null) return Future.value(cached);
+    final cached = _tileCache.remove(key);
+    if (cached != null) {
+      _tileCache[key] = cached;
+      return Future.value(cached);
+    }
 
     final existing = _inFlightTiles[key];
     if (existing != null) return existing;

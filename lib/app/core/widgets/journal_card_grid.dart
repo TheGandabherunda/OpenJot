@@ -44,6 +44,7 @@ class JournalMoodCardContent extends StatelessWidget {
     final iconWidget = AnimatedBloubMood(
       moodProgress: safeIdx.toDouble(),
       size: iconSize,
+      animate: false,
     );
 
     final decoration = MoodHelper.buildMoodWashDecoration(
@@ -144,7 +145,10 @@ class JournalCardGrid extends StatelessWidget {
 
     Widget buildCardContentAt(int index, {bool compact = false}) {
       if (index < mediaItems.length) {
-        return MediaThumbnail(media: mediaItems[index]);
+        return MediaThumbnail(
+          media: mediaItems[index],
+          maxDecodeSize: compact ? 200 : 350,
+        );
       }
       var remaining = index - mediaItems.length;
       if (hasLocation) {
@@ -231,21 +235,18 @@ class JournalCardGrid extends StatelessWidget {
     }
 
     Widget buildCountOverlay(int extraCount, {bool compactBadge = false}) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(14.r),
-        child: Container(
-          color: overlayColor,
-          child: Center(
-            child: Text(
-              '+$extraCount',
-              style: TextStyle(
-                color: onOverlayColor,
-                fontSize: compactBadge ? 22.sp : 28.sp,
-                fontFamily: AppConstants.font,
-                fontWeight: FontWeight.w500,
-                decoration: TextDecoration.none,
-                letterSpacing: -0.2,
-              ),
+      return ColoredBox(
+        color: overlayColor,
+        child: Center(
+          child: Text(
+            '+$extraCount',
+            style: TextStyle(
+              color: onOverlayColor,
+              fontSize: compactBadge ? 22.sp : 28.sp,
+              fontFamily: AppConstants.font,
+              fontWeight: FontWeight.w500,
+              decoration: TextDecoration.none,
+              letterSpacing: -0.2,
             ),
           ),
         ),

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -413,17 +414,38 @@ class AppTranslations extends Translations {
   };
 
   static bool _initialized = false;
+  static Locale? _cachedSourceLocale;
+  static String? _cachedIntlLocale;
+  static final Map<String, DateFormat> _dateFormatCache =
+      <String, DateFormat>{};
+
+  static Map<String, Map<String, String>> _decodeCompressedTranslations(
+    Uint8List compressed,
+  ) {
+    final decoded = jsonDecode(utf8.decode(gzip.decode(compressed)))
+        as Map<String, dynamic>;
+    final result = <String, Map<String, String>>{};
+    for (final entry in decoded.entries) {
+      final rawMap = entry.value as Map<String, dynamic>;
+      result[entry.key] = rawMap.map(
+        (k, v) => MapEntry(k, v as String),
+      );
+    }
+    return result;
+  }
 
   /// Loads all non-English locale dictionaries from the compressed
   /// `assets/translations.json.gz` bundle once before UI construction.
   static Future<void> ensureInitialized() async {
     if (_initialized) return;
-    List<int> compressed;
+    Uint8List compressed;
     try {
       final data = await rootBundle.load('assets/translations.json.gz');
-      compressed = data.buffer.asUint8List(
-        data.offsetInBytes,
-        data.lengthInBytes,
+      compressed = Uint8List.fromList(
+        data.buffer.asUint8List(
+          data.offsetInBytes,
+          data.lengthInBytes,
+        ),
       );
     } catch (_) {
       final file = File('assets/translations.json.gz');
@@ -431,14 +453,10 @@ class AppTranslations extends Translations {
       compressed = await file.readAsBytes();
     }
 
-    final decoded = jsonDecode(utf8.decode(gzip.decode(compressed)))
-        as Map<String, dynamic>;
-    for (final entry in decoded.entries) {
-      final rawMap = entry.value as Map<String, dynamic>;
-      _allDictionaries[entry.key] = rawMap.map(
-        (k, v) => MapEntry(k, v as String),
-      );
-    }
+    final parsed = await Isolate.run(
+      () => _decodeCompressedTranslations(compressed),
+    );
+    _allDictionaries.addAll(parsed);
     _initialized = true;
   }
 
@@ -500,37 +518,61 @@ class AppTranslations extends Translations {
   /// Returns a `intl`-safe locale string matching the currently active GetX locale.
   static String get activeIntlLocale {
     final loc = Get.locale ?? ui.PlatformDispatcher.instance.locale;
+    if (_cachedSourceLocale == loc && _cachedIntlLocale != null) {
+      return _cachedIntlLocale!;
+    }
     final full = loc.countryCode != null && loc.countryCode!.isNotEmpty
         ? '${loc.languageCode}_${loc.countryCode}'
         : loc.languageCode;
-    if (DateFormat.localeExists(full)) return full;
-    if (DateFormat.localeExists(loc.languageCode)) return loc.languageCode;
-    return 'en';
+    final String resolved;
+    if (DateFormat.localeExists(full)) {
+      resolved = full;
+    } else if (DateFormat.localeExists(loc.languageCode)) {
+      resolved = loc.languageCode;
+    } else {
+      resolved = 'en';
+    }
+    _cachedSourceLocale = loc;
+    _cachedIntlLocale = resolved;
+    return resolved;
+  }
+
+  static DateFormat _cachedFormat(String key, DateFormat Function() builder) {
+    if (_dateFormatCache.length > 64) {
+      _dateFormatCache.clear();
+    }
+    return _dateFormatCache.putIfAbsent(key, builder);
   }
 
   /// Formats [date] using the active locale's `intl` date symbols safely.
   static String formatDate(DateTime date, String pattern) {
-    return DateFormat(pattern, activeIntlLocale).format(date);
+    final loc = activeIntlLocale;
+    return _cachedFormat('$loc|$pattern', () => DateFormat(pattern, loc))
+        .format(date);
   }
 
   /// Formats [date] with the locale-appropriate short time (`jm`).
   static String formatJm(DateTime date) {
-    return DateFormat.jm(activeIntlLocale).format(date);
+    final loc = activeIntlLocale;
+    return _cachedFormat('$loc|__jm__', () => DateFormat.jm(loc))
+        .format(date);
   }
 
   /// Returns localized Sunday..Saturday short weekday labels for the active locale.
   static List<String> weekdayShortNames() {
     final loc = activeIntlLocale;
+    final fmt = _cachedFormat('$loc|__E__', () => DateFormat.E(loc));
     // 2024-01-07 is Sunday
     return List<String>.generate(7, (i) {
       final d = DateTime(2024, 1, 7 + i);
-      return DateFormat.E(loc).format(d);
+      return fmt.format(d);
     });
   }
 
   /// Returns the localized AM or PM period label for the active locale.
   static String dayPeriodLabel(bool isPm) {
+    final loc = activeIntlLocale;
     final d = DateTime(2024, 1, 1, isPm ? 14 : 9, 0);
-    return DateFormat('a', activeIntlLocale).format(d);
+    return _cachedFormat('$loc|a', () => DateFormat('a', loc)).format(d);
   }
 }

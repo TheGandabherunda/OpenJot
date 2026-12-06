@@ -32,6 +32,7 @@ class HiveService extends GetxService {
   Uint8List? _activeDek;
 
   bool _adaptersRegistered = false;
+  bool _hadPreExistingV111OrNewerSettingsAtInit = false;
 
   bool get isJournalsBoxOpen => _journalsBox != null && _journalsBox!.isOpen;
   bool get hasActiveDek => _activeDek != null;
@@ -49,6 +50,8 @@ class HiveService extends GetxService {
     Hive.init(appDocumentDir.path);
     _registerAdapters();
     settingsBox = await Hive.openBox(AppConstants.settingsBoxName);
+    // Snapshot pre-existing settings keys before _migrateReminders mutates them.
+    _hadPreExistingV111OrNewerSettingsAtInit = _hasV111OrNewerSettingKeys();
     await _migrateReminders();
 
     if (!dbEncryptionEnabled) {
@@ -285,6 +288,12 @@ class HiveService extends GetxService {
       await persistentMediaDir.create(recursive: true);
     }
 
+    // Snapshot existing media basenames once instead of awaiting per-item stats.
+    final mediaBasenames = <String>{};
+    await for (final entity in persistentMediaDir.list()) {
+      mediaBasenames.add(p.basename(entity.path));
+    }
+
     // Use keys to avoid concurrent modification exceptions during iteration
     final keys = journalsBox.keys.toList();
 
@@ -298,13 +307,12 @@ class HiveService extends GetxService {
       for (final photo in entry.cameraPhotos) {
         final filename = p.basename(photo.file.path);
         var expectedPath = p.join(persistentMediaDir.path, filename);
-        if (!await File(expectedPath).exists()) {
-          final prefixedCandidate = p.join(
-            persistentMediaDir.path,
-            filename.startsWith('${entry.id}-') ? filename : '${entry.id}-$filename',
-          );
-          if (await File(prefixedCandidate).exists()) {
-            expectedPath = prefixedCandidate;
+        if (!mediaBasenames.contains(filename)) {
+          final prefixedName = filename.startsWith('${entry.id}-')
+              ? filename
+              : '${entry.id}-$filename';
+          if (mediaBasenames.contains(prefixedName)) {
+            expectedPath = p.join(persistentMediaDir.path, prefixedName);
           }
         }
 
@@ -315,11 +323,13 @@ class HiveService extends GetxService {
           if (await oldFile.exists() && oldFile.path != expectedPath) {
             try {
               await oldFile.copy(expectedPath);
+              mediaBasenames.add(p.basename(expectedPath));
             } catch (_) {}
           } else if (await possibleRootFile.exists() && possibleRootFile.path != expectedPath) {
             try {
               await possibleRootFile.copy(expectedPath);
               await possibleRootFile.delete();
+              mediaBasenames.add(p.basename(expectedPath));
             } catch (_) {}
           }
 
@@ -334,13 +344,12 @@ class HiveService extends GetxService {
       for (final rec in entry.recordings) {
         final filename = p.basename(rec.path);
         var expectedPath = p.join(persistentMediaDir.path, filename);
-        if (!await File(expectedPath).exists()) {
-          final prefixedCandidate = p.join(
-            persistentMediaDir.path,
-            filename.startsWith('${entry.id}-') ? filename : '${entry.id}-$filename',
-          );
-          if (await File(prefixedCandidate).exists()) {
-            expectedPath = prefixedCandidate;
+        if (!mediaBasenames.contains(filename)) {
+          final prefixedName = filename.startsWith('${entry.id}-')
+              ? filename
+              : '${entry.id}-$filename';
+          if (mediaBasenames.contains(prefixedName)) {
+            expectedPath = p.join(persistentMediaDir.path, prefixedName);
           }
         }
 
@@ -351,11 +360,13 @@ class HiveService extends GetxService {
           if (await oldFile.exists() && oldFile.path != expectedPath) {
             try {
               await oldFile.copy(expectedPath);
+              mediaBasenames.add(p.basename(expectedPath));
             } catch (_) {}
           } else if (await possibleRootFile.exists() && possibleRootFile.path != expectedPath) {
             try {
               await possibleRootFile.copy(expectedPath);
               await possibleRootFile.delete();
+              mediaBasenames.add(p.basename(expectedPath));
             } catch (_) {}
           }
 
@@ -378,11 +389,27 @@ class HiveService extends GetxService {
     }
   }
 
+  bool _hasV111OrNewerSettingKeys() {
+    const v12Keys = [
+      AppConstants.reminderSchemaVersionKey,
+      AppConstants.reminderTimesKey,
+      AppConstants.hideHomeStatsKey,
+      AppConstants.hideInsightsStatsKey,
+      AppConstants.rtlSupportKey,
+      AppConstants.purpleTintKey,
+      AppConstants.dbEncryptionEnabledKey,
+      AppConstants.appLocaleKey,
+      customMoodPalettesKey,
+      'audio_kind_schema_version',
+    ];
+    return v12Keys.any(settingsBox.containsKey);
+  }
+
   Future<void> _migrateMoods() async {
     const String moodVersionKey = 'mood_schema_version';
     // Version 0: v1.0.0 (5 moods)
     // Version 1: v1.1.0 (7 moods, old order)
-    // Version 2: v1.1.1 (7 moods, new order - Current)
+    // Version 2: v1.1.1 / v1.2.0 / 2.0.0 (7 moods, new order - Current)
 
     int currentVersion = settingsBox.get(moodVersionKey, defaultValue: -1);
 
@@ -390,16 +417,25 @@ class HiveService extends GetxService {
     if (currentVersion == -1) {
       if (settingsBox.get('hasFixedMoodOrder7', defaultValue: false)) {
         currentVersion = 2;
-      } else if (settingsBox.get('hasMigratedMoodsTo7', defaultValue: false)) {
+      } else if (settingsBox.get('hasMigratedMoodsTo7', defaultValue: false) ||
+          settingsBox.get('hasMigratedMoodsTo7_v2', defaultValue: false)) {
         currentVersion = 1;
+      } else if (journalsBox.isEmpty ||
+          _hadPreExistingV111OrNewerSettingsAtInit ||
+          journalsBox.values
+              .any((e) => e.moodIndex != null && e.moodIndex! >= 5)) {
+        // v1.1.1/v1.2.0 omitted writing mood_schema_version when starting empty,
+        // so preserve existing 7-mood indices if DB or settings show v1.1.1+/7-mood usage.
+        currentVersion = 2;
       } else {
-        // If journals is empty, we can safely start at latest version
-        // Otherwise, assume they are on the oldest version (5 moods)
-        currentVersion = journalsBox.isEmpty ? 2 : 0;
+        currentVersion = 0;
       }
     }
 
     if (currentVersion >= 2) {
+      if (settingsBox.get(moodVersionKey, defaultValue: -1) != 2) {
+        await settingsBox.put(moodVersionKey, 2);
+      }
       debugPrint("Mood migration: Already at version $currentVersion.");
       return;
     }
@@ -548,18 +584,24 @@ class HiveService extends GetxService {
     await settingsBox.put(audioSchemaKey, 2);
   }
 
+  void _registerIfMissing<T>(TypeAdapter<T> adapter) {
+    if (!Hive.isAdapterRegistered(adapter.typeId)) {
+      Hive.registerAdapter<T>(adapter);
+    }
+  }
+
   void _registerAdapters() {
     if (_adaptersRegistered) return;
 
-    Hive.registerAdapter(JournalEntryAdapter());
-    Hive.registerAdapter(RecordedAudioAdapter());
-    Hive.registerAdapter(CapturedPhotoAdapter());
-    Hive.registerAdapter(SelectedLocationAdapter());
-    Hive.registerAdapter(LatLngAdapter());
-    Hive.registerAdapter(XFileAdapter());
-    Hive.registerAdapter(DocumentAdapter());
-    Hive.registerAdapter(AssetEntityAdapter());
-    Hive.registerAdapter(DurationAdapter());
+    _registerIfMissing(JournalEntryAdapter());
+    _registerIfMissing(RecordedAudioAdapter());
+    _registerIfMissing(CapturedPhotoAdapter());
+    _registerIfMissing(SelectedLocationAdapter());
+    _registerIfMissing(LatLngAdapter());
+    _registerIfMissing(XFileAdapter());
+    _registerIfMissing(DocumentAdapter());
+    _registerIfMissing(AssetEntityAdapter());
+    _registerIfMissing(DurationAdapter());
 
     _adaptersRegistered = true;
   }
@@ -738,10 +780,72 @@ class HiveService extends GetxService {
     // Optionally call unawaited(cleanUpOrphanedMedia()) here if you want instant deletion
   }
 
+  Future<void> deleteJournalEntries(Iterable<String> ids) async {
+    await journalsBox.deleteAll(ids);
+  }
+
   List<JournalEntry> getAllJournalEntries() =>
       isJournalsBoxOpen ? journalsBox.values.toList() : <JournalEntry>[];
   ValueListenable<Box<JournalEntry>> getJournalEntriesNotifier() =>
       journalsBox.listenable();
+
+  static final RegExp _recNumberRegex =
+      RegExp(r'openjot\.rec\.(\d+)', caseSensitive: false);
+
+  /// Computes the next sequential voice recording label (`OpenJot.rec.01`,
+  /// `OpenJot.rec.02`, ...) across [savedEntries] and [pendingRecordings],
+  /// ignoring saved recordings on [editingEntryId] so edits use [pendingRecordings].
+  static String formatNextRecordingName({
+    required Iterable<RecordedAudio> pendingRecordings,
+    Iterable<JournalEntry> savedEntries = const [],
+    String? editingEntryId,
+  }) {
+    var totalVoiceCount = 0;
+    var maxNumber = 0;
+
+    void scan(Iterable<RecordedAudio> list) {
+      for (final rec in list) {
+        if (!rec.isVoiceRecording) continue;
+        totalVoiceCount++;
+        final match = _recNumberRegex.firstMatch(rec.name);
+        if (match != null) {
+          final parsed = int.tryParse(match.group(1)!);
+          if (parsed != null && parsed > maxNumber) {
+            maxNumber = parsed;
+          }
+        }
+      }
+    }
+
+    for (final entry in savedEntries) {
+      if (editingEntryId != null && entry.id == editingEntryId) continue;
+      scan(entry.recordings);
+    }
+    scan(pendingRecordings);
+
+    final nextIndex =
+        (maxNumber > totalVoiceCount ? maxNumber : totalVoiceCount) + 1;
+    return AppConstants.openJotRecording.replaceFirst(
+      '%s',
+      nextIndex.toString().padLeft(2, '0'),
+    );
+  }
+
+  /// Resolves the next sequential voice recording label using [HiveService]
+  /// when registered, or only [pendingRecordings] in isolated contexts.
+  static String resolveNextRecordingName({
+    required Iterable<RecordedAudio> pendingRecordings,
+    String? editingEntryId,
+  }) {
+    final savedEntries = Get.isRegistered<HiveService>()
+        ? Get.find<HiveService>().getAllJournalEntries()
+        : const <JournalEntry>[];
+    return formatNextRecordingName(
+      pendingRecordings: pendingRecordings,
+      savedEntries: savedEntries,
+      editingEntryId: editingEntryId,
+    );
+  }
 
   // --- Garbage Collection (Storage Leak Fix) ---
   Future<void> cleanUpOrphanedMedia() async {
@@ -762,8 +866,7 @@ class HiveService extends GetxService {
 
       // Clean up extracted/restored files in appDocDir/media
       if (await mediaDir.exists()) {
-        final files = mediaDir.listSync();
-        for (final file in files) {
+        await for (final file in mediaDir.list()) {
           if (file is File && !activeMediaBasenames.contains(p.basename(file.path))) {
             await file.delete();
             debugPrint("GC: Deleted orphaned media ${file.path}");
@@ -772,8 +875,7 @@ class HiveService extends GetxService {
       }
 
       // Clean up orphaned camera photos or recordings dumped in the root appDocDir
-      final rootFiles = appDocDir.listSync();
-      for (final file in rootFiles) {
+      await for (final file in appDocDir.list()) {
         if (file is File) {
           final filename = p.basename(file.path);
           if ((filename.startsWith('OpenJot_recording_') || filename.startsWith('OpenJot_image_')) &&
@@ -910,21 +1012,16 @@ class HiveService extends GetxService {
     return await file.exists() ? file : null;
   }
 
-  Future<bool> backupData({
+  Future<File?> createBackupArchiveFile({
     String? encryptionPassword,
     void Function(double progress)? onProgress,
     void Function(String status)? onStatusUpdate,
   }) async {
-    final bool permissionsGranted = await _requestPermissions();
-    if (!permissionsGranted) {
-      CustomToast.showToast(AppConstants.storagePermissionsRequired.tr);
-      return false;
-    }
-
     String? zipPath;
     String? encryptedBackupPath;
     String? manifestPath;
     Directory? appDocDir;
+    bool keepFinalArchive = false;
     try {
       onStatusUpdate?.call(AppConstants.takingBackup.tr);
       // Allow dialog frame to paint cleanly before synchronous/heavy zip I/O.
@@ -935,7 +1032,8 @@ class HiveService extends GetxService {
       final timestamp = DateTime.now().toIso8601String().replaceAll(':', '-');
       final isEncryptedExport =
           encryptionPassword != null && encryptionPassword.isNotEmpty;
-      final zipTempName = '${AppConstants.backupFileNamePrefix}$timestamp${AppConstants.backupFileExtension}';
+      final zipTempName =
+          '${AppConstants.backupFileNamePrefix}$timestamp${AppConstants.backupFileExtension}';
       final exportFileName = isEncryptedExport
           ? '${AppConstants.encryptedBackupFileNamePrefix}$timestamp${AppConstants.encryptedBackupFileExtension}'
           : zipTempName;
@@ -959,14 +1057,16 @@ class HiveService extends GetxService {
       // 2. Add portable Hive database files (unencrypted inside container so
       //    backups restore on any device; whole archive is AES-256-GCM wrapped
       //    when encryptionPassword is set)
-      final portableJournalsFile = await _createPortableJournalsBoxFile(appDocDir);
+      final portableJournalsFile =
+          await _createPortableJournalsBoxFile(appDocDir);
       if (portableJournalsFile != null) {
         queueArchiveFile(
           portableJournalsFile.path,
           '${AppConstants.journalsBoxName}${AppConstants.hiveExtension}',
         );
       }
-      final portableSettingsFile = await _createPortableSettingsBoxFile(appDocDir);
+      final portableSettingsFile =
+          await _createPortableSettingsBoxFile(appDocDir);
       if (portableSettingsFile != null) {
         queueArchiveFile(
           portableSettingsFile.path,
@@ -1011,7 +1111,9 @@ class HiveService extends GetxService {
               sourceFile = File(originalPath);
               if (!await sourceFile.exists()) {
                 // Last resort fallback in case paths drifted despite sanitization
-                final fallbackFile = File(p.join(appDocDir!.path, 'media', p.basename(originalPath)));
+                final fallbackFile = File(
+                  p.join(appDocDir!.path, 'media', p.basename(originalPath)),
+                );
                 if (await fallbackFile.exists()) sourceFile = fallbackFile;
               }
             }
@@ -1043,10 +1145,15 @@ class HiveService extends GetxService {
 
         // Process all media types
         for (final photo in entry.cameraPhotos) {
-          await processMediaFile(photo.file.path, AppConstants.cameraPhotosKey, photo.file.path);
+          await processMediaFile(
+            photo.file.path,
+            AppConstants.cameraPhotosKey,
+            photo.file.path,
+          );
         }
         for (final audio in entry.recordings) {
-          final wfRaw = settingsBox.get('audio_waveform_${p.basename(audio.path)}');
+          final wfRaw =
+              settingsBox.get('audio_waveform_${p.basename(audio.path)}');
           final wfBars = wfRaw is List
               ? wfRaw.whereType<num>().map((e) => e.toDouble()).toList()
               : null;
@@ -1064,7 +1171,13 @@ class HiveService extends GetxService {
           );
         }
         for (final asset in entry.galleryImages) {
-          await processMediaFile('', AppConstants.galleryImagesKey, asset.id, isAssetEntity: true, asset: asset);
+          await processMediaFile(
+            '',
+            AppConstants.galleryImagesKey,
+            asset.id,
+            isAssetEntity: true,
+            asset: asset,
+          );
         }
         for (final asset in entry.galleryAudios) {
           await processMediaFile(
@@ -1111,26 +1224,74 @@ class HiveService extends GetxService {
           .toList();
       await createZipInIsolate(targetZipPath, archiveItems);
 
-      // 6. Export using file_picker (optionally AES-256-GCM encrypting the zip on disk off the UI thread)
-      final Uint8List outputBytes;
       if (isEncryptedExport) {
         onStatusUpdate?.call(AppConstants.encryptingBackup.tr);
         await Future<void>.delayed(const Duration(milliseconds: 50));
-        encryptedBackupPath = p.join((await getTemporaryDirectory()).path, exportFileName);
+        encryptedBackupPath =
+            p.join((await getTemporaryDirectory()).path, exportFileName);
         await CryptoService.encryptBackupFile(
           zipPath: zipPath,
           outPath: encryptedBackupPath,
           password: encryptionPassword,
         );
-        outputBytes = await File(encryptedBackupPath).readAsBytes();
-      } else {
-        outputBytes = await File(zipPath).readAsBytes();
+        keepFinalArchive = true;
+        return File(encryptedBackupPath);
       }
 
+      keepFinalArchive = true;
+      return File(zipPath);
+    } finally {
+      if (appDocDir != null) {
+        await _deleteBoxFilesIfPresent(
+          appDocDir.path,
+          'journals_backup_plain_tmp',
+        );
+        await _deleteBoxFilesIfPresent(appDocDir.path, 'settings_backup_tmp');
+      }
+      if (manifestPath != null) {
+        final f = File(manifestPath);
+        if (await f.exists()) await f.delete();
+      }
+      // Clean intermediate zip when either returning encrypted file or failing.
+      if (zipPath != null &&
+          (!keepFinalArchive || encryptedBackupPath != null)) {
+        final f = File(zipPath);
+        if (await f.exists()) await f.delete();
+      }
+      if (!keepFinalArchive && encryptedBackupPath != null) {
+        final f = File(encryptedBackupPath);
+        if (await f.exists()) await f.delete();
+      }
+    }
+  }
+
+  Future<bool> backupData({
+    String? encryptionPassword,
+    void Function(double progress)? onProgress,
+    void Function(String status)? onStatusUpdate,
+  }) async {
+    final bool permissionsGranted = await _requestPermissions();
+    if (!permissionsGranted) {
+      CustomToast.showToast(AppConstants.storagePermissionsRequired.tr);
+      return false;
+    }
+
+    File? archiveFile;
+    try {
+      archiveFile = await createBackupArchiveFile(
+        encryptionPassword: encryptionPassword,
+        onProgress: onProgress,
+        onStatusUpdate: onStatusUpdate,
+      );
+      if (archiveFile == null || !await archiveFile.exists()) {
+        return false;
+      }
+
+      final outputBytes = await archiveFile.readAsBytes();
       onStatusUpdate?.call(AppConstants.savingBackup.tr);
       final selectedUri = await FilePicker.saveFile(
         dialogTitle: AppConstants.selectBackupFolder.tr,
-        fileName: exportFileName,
+        fileName: p.basename(archiveFile.path),
         bytes: outputBytes,
       );
 
@@ -1140,28 +1301,15 @@ class HiveService extends GetxService {
 
       CustomToast.showToast(AppConstants.backupCreatedSuccess.tr);
       return true;
-
     } catch (e) {
       debugPrint("Backup failed with exception: $e");
-      CustomToast.showToast(AppConstants.backupFailed.tr.replaceFirst('%s', e.toString()));
+      CustomToast.showToast(
+        AppConstants.backupFailed.tr.replaceFirst('%s', e.toString()),
+      );
       return false;
     } finally {
-      // Guaranteed Cleanup: Ensure no massive zip or staging files remain
-      if (appDocDir != null) {
-        await _deleteBoxFilesIfPresent(appDocDir.path, 'journals_backup_plain_tmp');
-        await _deleteBoxFilesIfPresent(appDocDir.path, 'settings_backup_tmp');
-      }
-      if (zipPath != null) {
-        final f = File(zipPath);
-        if (await f.exists()) await f.delete();
-      }
-      if (encryptedBackupPath != null) {
-        final f = File(encryptedBackupPath);
-        if (await f.exists()) await f.delete();
-      }
-      if (manifestPath != null) {
-        final f = File(manifestPath);
-        if (await f.exists()) await f.delete();
+      if (archiveFile != null && await archiveFile.exists()) {
+        await archiveFile.delete();
       }
     }
   }
@@ -1177,22 +1325,14 @@ class HiveService extends GetxService {
       return false;
     }
 
-    Directory? tempDir;
-    File? decryptedZipFile;
-    Uint8List? preservedDek;
-    Map<String, dynamic>? preservedEncryptionSettings;
-    bool hiveWasClosed = false;
-
+    File? tempPickedFile;
     try {
       final file = await FilePicker.pickFile(
         type: FileType.any,
       );
       if (file == null) return false;
 
-      onLoadingStateChanged?.call(true, AppConstants.preparingBackup.tr);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      File selectedFile;
+      final File selectedFile;
       if (file.path != null) {
         selectedFile = File(file.path!);
       } else {
@@ -1202,10 +1342,47 @@ class HiveService extends GetxService {
         );
         selectedFile = File(tempPickPath);
         await selectedFile.writeAsBytes(await file.readAsBytes());
+        tempPickedFile = selectedFile;
       }
 
+      return await restoreFromBackupFile(
+        selectedFile,
+        onRequestBackupPassword: onRequestBackupPassword,
+        onProgress: onProgress,
+        onLoadingStateChanged: onLoadingStateChanged,
+      );
+    } catch (e) {
+      debugPrint("Restore picker failed with exception: $e");
+      CustomToast.showToast(
+        AppConstants.restoreFailed.tr.replaceFirst('%s', e.toString()),
+      );
+      return false;
+    } finally {
+      if (tempPickedFile != null && await tempPickedFile.exists()) {
+        await tempPickedFile.delete();
+      }
+    }
+  }
+
+  Future<bool> restoreFromBackupFile(
+    File selectedFile, {
+    Future<String?> Function({String? initialError})? onRequestBackupPassword,
+    void Function(double progress)? onProgress,
+    void Function(bool isLoading, String status)? onLoadingStateChanged,
+  }) async {
+    Directory? tempDir;
+    File? decryptedZipFile;
+    Uint8List? preservedDek;
+    Map<String, dynamic>? preservedEncryptionSettings;
+    bool hiveWasClosed = false;
+
+    try {
+      onLoadingStateChanged?.call(true, AppConstants.preparingBackup.tr);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
       final appDocDir = await getApplicationDocumentsDirectory();
-      tempDir = Directory(p.join((await getTemporaryDirectory()).path, 'restore_temp'));
+      tempDir =
+          Directory(p.join((await getTemporaryDirectory()).path, 'restore_temp'));
       if (await tempDir.exists()) await tempDir.delete(recursive: true);
       await tempDir.create(recursive: true);
 
@@ -1308,6 +1485,7 @@ class HiveService extends GetxService {
       for (var boxName in [AppConstants.journalsBoxName, AppConstants.settingsBoxName]) {
         final tempBoxFile = File(p.join(tempDir.path, '$boxName${AppConstants.hiveExtension}'));
         if (await tempBoxFile.exists()) {
+          await _deleteBoxFilesIfPresent(appDocDir.path, boxName, keepHive: true);
           await tempBoxFile.copy(p.join(appDocDir.path, '$boxName${AppConstants.hiveExtension}'));
         }
       }
@@ -1466,20 +1644,6 @@ class HiveService extends GetxService {
       await settingsBox.delete('audio_kind_schema_version');
       await _migrateAudioKinds();
 
-      // Now that all entries are updated with new local media paths, safe to run GC
-      unawaited(cleanUpOrphanedMedia());
-
-      // Force reload UI
-      if (Get.isRegistered<HomeController>()) {
-        await Get.find<HomeController>().loadJournalEntries();
-      }
-
-      // Reload custom mood colors from restored settings
-      await MoodHelper.reloadFromSettings();
-      if (Get.isRegistered<HomeController>()) {
-        await Get.find<HomeController>().rasterizeMoodIcons();
-      }
-
       // Re-encrypt restored database under the device's active encryption key
       // if encryption was enabled before restoring.
       if (preservedDek != null && preservedEncryptionSettings != null) {
@@ -1491,8 +1655,18 @@ class HiveService extends GetxService {
         await _rewriteJournalsBox(cipherKey: preservedDek);
       }
 
+      // Now that all entries and encryption state are finalized, run GC cleanly.
+      await cleanUpOrphanedMedia();
+
       await journalsBox.flush();
       await settingsBox.flush();
+
+      // Reload custom mood colors and UI entries from the finalized database.
+      await MoodHelper.reloadFromSettings();
+      if (Get.isRegistered<HomeController>()) {
+        await Get.find<HomeController>().loadJournalEntries();
+        await Get.find<HomeController>().rasterizeMoodIcons();
+      }
 
       CustomToast.showToast(AppConstants.restoreSuccess.tr);
       return true;
@@ -1513,6 +1687,16 @@ class HiveService extends GetxService {
         } else {
           await init();
         }
+      } else if (preservedDek != null &&
+          preservedEncryptionSettings != null &&
+          isJournalsBoxOpen &&
+          !dbEncryptionEnabled) {
+        for (final entry in preservedEncryptionSettings.entries) {
+          if (entry.value != null) {
+            await settingsBox.put(entry.key, entry.value);
+          }
+        }
+        await _rewriteJournalsBox(cipherKey: preservedDek);
       }
       CustomToast.showToast(AppConstants.restoreFailed.tr.replaceFirst('%s', e.toString()));
       return false;
@@ -1727,41 +1911,71 @@ class HiveService extends GetxService {
   }
 
   Future<List<JournalEntry>> loadAssetEntities(List<JournalEntry> entries) async {
-    List<JournalEntry> updatedEntries = [];
-    for (var entry in entries) {
-      final loadedGalleryImages = await _loadAssets(entry.galleryImages);
-      final loadedGalleryAudios = await _loadAssets(entry.galleryAudios);
-      updatedEntries.add(entry.copyWith(
-        galleryImages: loadedGalleryImages,
-        galleryAudios: loadedGalleryAudios,
-        id: entry.id,
-        content: entry.content,
-        createdAt: entry.createdAt,
-        isBookmarked: entry.isBookmarked,
-        isReflection: entry.isReflection,
-        moodIndex: entry.moodIndex,
-        location: entry.location,
-        cameraPhotos: entry.cameraPhotos,
-        recordings: entry.recordings,
-      ));
-    }
-    return updatedEntries;
-  }
-
-  Future<List<AssetEntity>> _loadAssets(List<AssetEntity> placeholders) async {
-    if (placeholders.isEmpty) return [];
-    List<AssetEntity> loadedAssets = [];
-    for (var placeholder in placeholders) {
-      try {
-        final asset = await AssetEntity.fromId(placeholder.id);
-        if (asset != null && await asset.exists) {
-          loadedAssets.add(asset);
-        }
-      } catch (e) {
-        debugPrint("Skipping invalid device asset: ${placeholder.id}");
+    final uniqueIds = <String>{};
+    for (final entry in entries) {
+      for (final placeholder in entry.galleryImages) {
+        uniqueIds.add(placeholder.id);
+      }
+      for (final placeholder in entry.galleryAudios) {
+        uniqueIds.add(placeholder.id);
       }
     }
-    return loadedAssets;
+
+    if (uniqueIds.isEmpty) {
+      return List<JournalEntry>.from(entries);
+    }
+
+    // Resolve unique gallery assets in bounded parallel batches rather than N sequential channel round-trips.
+    final resolvedById = <String, AssetEntity?>{};
+    final idList = uniqueIds.toList(growable: false);
+    const int batchSize = 12;
+    for (int i = 0; i < idList.length; i += batchSize) {
+      final batch = idList.sublist(
+        i,
+        i + batchSize > idList.length ? idList.length : i + batchSize,
+      );
+      final results = await Future.wait(
+        batch.map((id) async {
+          try {
+            final asset = await AssetEntity.fromId(id);
+            if (asset != null && await asset.exists) {
+              return MapEntry<String, AssetEntity?>(id, asset);
+            }
+          } catch (_) {
+            debugPrint("Skipping invalid device asset: $id");
+          }
+          return MapEntry<String, AssetEntity?>(id, null);
+        }),
+      );
+      resolvedById.addEntries(results);
+    }
+
+    return entries.map((entry) {
+      if (entry.galleryImages.isEmpty && entry.galleryAudios.isEmpty) {
+        return entry;
+      }
+      final loadedGalleryImages = _resolveFromMap(entry.galleryImages, resolvedById);
+      final loadedGalleryAudios = _resolveFromMap(entry.galleryAudios, resolvedById);
+      return entry.copyWith(
+        galleryImages: loadedGalleryImages,
+        galleryAudios: loadedGalleryAudios,
+      );
+    }).toList();
+  }
+
+  List<AssetEntity> _resolveFromMap(
+    List<AssetEntity> placeholders,
+    Map<String, AssetEntity?> resolvedById,
+  ) {
+    if (placeholders.isEmpty) return const <AssetEntity>[];
+    final loaded = <AssetEntity>[];
+    for (final placeholder in placeholders) {
+      final asset = resolvedById[placeholder.id];
+      if (asset != null) {
+        loaded.add(asset);
+      }
+    }
+    return loaded;
   }
 }
 

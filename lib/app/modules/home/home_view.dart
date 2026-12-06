@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart' hide TextDirection;
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/modules/bookmarks/bookmarks_view.dart';
 import 'package:open_jot/app/modules/drafts/drafts_view.dart';
@@ -202,7 +201,10 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
       _canScroll.value = hasScrollSpace;
     }
 
-    _appBarOffsetNotifier.value = hasScrollSpace ? offset : 0.0;
+    final double nextBarOffset = hasScrollSpace ? offset.clamp(0.0, 76.h) : 0.0;
+    if (_appBarOffsetNotifier.value != nextBarOffset) {
+      _appBarOffsetNotifier.value = nextBarOffset;
+    }
     final bool isScrolled = hasScrollSpace && offset > 2.0;
     if (_isScrolledNotifier.value != isScrolled) {
       _isScrolledNotifier.value = isScrolled;
@@ -234,10 +236,10 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
   ({double trackTop, double trackHeight}) _scrollTrackMetrics(
     BuildContext context,
   ) {
-    final mediaQuery = MediaQuery.of(context);
-    final screenHeight = mediaQuery.size.height;
-    final topInset = mediaQuery.padding.top;
-    final bottomInset = mediaQuery.padding.bottom;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final padding = MediaQuery.paddingOf(context);
+    final topInset = padding.top;
+    final bottomInset = padding.bottom;
     final statsHeight = widget.controller.hideHomeStats.value ? 0.0 : 48.h;
     final trackTop = 124.h + topInset + statsHeight + 28.h;
     final bottomBound = 116.h + bottomInset;
@@ -780,21 +782,20 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
   @override
   Widget build(BuildContext context) {
     final appThemeColors = AppTheme.colorsOf(context);
-    final mediaQuery = MediaQuery.of(context);
-    final double topInset = mediaQuery.padding.top;
-    final double bottomInset = mediaQuery.padding.bottom;
+    final padding = MediaQuery.paddingOf(context);
+    final double topInset = padding.top;
+    final double bottomInset = padding.bottom;
     final double topBlurHeight = 96.h + topInset;
     final double bottomBlurHeight = 112.h + bottomInset;
 
-    return RepaintBoundary(
-      child: Stack(
-        children: [
-          NotificationListener<ScrollNotification>(
+    return Stack(
+      children: [
+        RepaintBoundary(
+          child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
               if (!_isScrubbing.value) {
                 if (notification is ScrollStartNotification ||
-                    notification is UserScrollNotification ||
-                    notification is ScrollUpdateNotification) {
+                    notification is UserScrollNotification) {
                   _showScrollIndicator();
                 }
               }
@@ -1032,6 +1033,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             ],
           ),
         ),
+        ),
           Positioned(
             left: 0,
             right: 0,
@@ -1052,6 +1054,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                           sigma: 12,
                           curve: Curves.easeIn,
                           enabled: active,
+                          watchPosition: false,
                         ),
                         if (active)
                           Positioned(
@@ -1194,6 +1197,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                   curve: Curves.easeIn,
                   tint: appThemeColors.grey7.withValues(alpha: 0.28),
                   enabled: hasEntries,
+                  watchPosition: false,
                 );
               }),
             ),
@@ -1263,7 +1267,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                       builder: (context, date, _) {
                         if (date == null) return const SizedBox.shrink();
                         final monthStr = AppConstants.months[date.month - 1].tr;
-                        final yearStr = DateFormat('yyyy').format(date);
+                        final yearStr = '${date.year}';
 
                         return Column(
                           mainAxisSize: MainAxisSize.min,
@@ -1488,8 +1492,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             );
           }),
         ],
-      ),
-    );
+      );
   }
 
   Widget _buildHeaderActionButton({

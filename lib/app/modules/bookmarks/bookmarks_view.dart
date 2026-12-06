@@ -65,11 +65,13 @@ class BookmarksView extends GetView<HomeController> {
         }
         return ListView.separated(
           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+          addAutomaticKeepAlives: false,
           itemCount: bookmarks.length,
           separatorBuilder: (context, index) => SizedBox(height: 16.h),
           itemBuilder: (context, index) {
             final entry = bookmarks[index];
             return JournalTile(
+              key: ValueKey(entry.id),
               entry: entry,
               onTap: () {
                 showCupertinoModalBottomSheet(

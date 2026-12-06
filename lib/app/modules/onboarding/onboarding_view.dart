@@ -1,5 +1,3 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svg/svg.dart';
@@ -126,19 +124,17 @@ class _OnboardingContent extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: 24.sp),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: CustomButton(
-                    text: AppConstants.continueButton.tr,
-                    color: appThemeColors.primary,
-                    textColor: appThemeColors.onPrimary,
-                    onPressed: () {
-                      controller.navigateToHome();
-                    },
-                    textPadding: EdgeInsets.symmetric(
-                      horizontal: 56.sp,
-                      vertical: 14.sp,
-                    ),
+                child: CustomButton(
+                  expandWidth: true,
+                  text: AppConstants.continueButton.tr,
+                  color: appThemeColors.primary,
+                  textColor: appThemeColors.onPrimary,
+                  onPressed: () {
+                    controller.navigateToHome();
+                  },
+                  textPadding: EdgeInsets.symmetric(
+                    horizontal: 56.sp,
+                    vertical: 14.sp,
                   ),
                 ),
               ),
@@ -168,48 +164,32 @@ class _AnimatedElement extends StatefulWidget {
 
 class _AnimatedElementState extends State<_AnimatedElement>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  late Animation<double> _fadeAnimation;
-  late Animation<double> _slideAnimation;
-  late Animation<double> _blurAnimation;
+  late final AnimationController _controller;
+  late final Animation<double> _fadeAnimation;
+  late final Animation<Offset> _slideAnimation;
 
   @override
   void initState() {
     super.initState();
 
     _controller = AnimationController(
-      duration: const Duration(milliseconds: 800), // Value hardcoded instead
+      duration: const Duration(milliseconds: 650),
       vsync: this,
     );
 
-    // Fade animation (0 to 1)
-    _fadeAnimation = Tween<double>(
-      begin: 0.0,
-      end: 1.0,
+    _fadeAnimation = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOut,
+    );
+
+    _slideAnimation = Tween<Offset>(
+      begin: const Offset(0, 0.08),
+      end: Offset.zero,
     ).animate(CurvedAnimation(
       parent: _controller,
-      curve: const Interval(0.0, 1.0, curve: Curves.easeOut),
+      curve: const Interval(0.0, 0.85, curve: Curves.easeOutCubic),
     ));
 
-    // Slide animation (from 30 pixels up to 0)
-    _slideAnimation = Tween<double>(
-      begin: 30.0,
-      end: 0.0,
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.0, 0.8, curve: Curves.easeOutCubic),
-    ));
-
-    // Blur animation (from 10 to 0)
-    _blurAnimation = Tween<double>(
-      begin: 10.0,
-      end: 0.0,
-    ).animate(CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0.0, 0.6, curve: Curves.easeOut),
-    ));
-
-    // Start animation after delay
     Future.delayed(widget.delay, () {
       if (mounted) {
         _controller.forward();
@@ -225,28 +205,14 @@ class _AnimatedElementState extends State<_AnimatedElement>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      child: widget.child,
-      builder: (context, child) {
-        Widget current = child!;
-        final blur = _blurAnimation.value;
-        if (blur > 0.05) {
-          current = ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: current,
-          );
-        }
-        final opacity = _fadeAnimation.value;
-        if (opacity < 0.999) {
-          current = Opacity(opacity: opacity, child: current);
-        }
-        final dy = _slideAnimation.value;
-        if (dy.abs() > 0.05) {
-          current = Transform.translate(offset: Offset(0, dy), child: current);
-        }
-        return current;
-      },
+    return RepaintBoundary(
+      child: FadeTransition(
+        opacity: _fadeAnimation,
+        child: SlideTransition(
+          position: _slideAnimation,
+          child: widget.child,
+        ),
+      ),
     );
   }
 }
