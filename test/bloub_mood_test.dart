@@ -1,8 +1,14 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/core/widgets/journal_card_grid.dart';
 import 'package:open_jot/app/utils/bloub_mood.dart';
 import 'package:open_jot/app/utils/mood_helper.dart';
 
@@ -141,6 +147,89 @@ void main() {
       );
       await tester.pump();
       expect(find.byType(AnimatedBloubMood), findsOneWidget);
+    });
+
+    testWidgets(
+        'per-frame: live mood ticks repaint the same painter without rebuilding',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: AnimatedBloubMood(moodProgress: 3.0, size: 120),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final paintFinder = find.descendant(
+        of: find.byType(AnimatedBloubMood),
+        matching: find.byType(CustomPaint),
+      );
+      final boundaryFinder = find.descendant(
+        of: find.byType(AnimatedBloubMood),
+        matching: find.byType(RepaintBoundary),
+      );
+      final painter = tester.widget<CustomPaint>(paintFinder).painter;
+      expect(painter, isNotNull);
+      expect(tester.hasRunningAnimations, isTrue);
+
+      Future<List<int>> snapshot() async {
+        final boundary =
+            tester.renderObject<RenderRepaintBoundary>(boundaryFinder.first);
+        final image = boundary.toImageSync();
+        final bytes = await tester.runAsync(
+          () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        image.dispose();
+        return bytes!.buffer.asUint8List().toList();
+      }
+
+      final frames = <List<int>>[await snapshot()];
+      for (final ms in [1450, 1600, 3000]) {
+        await tester.pump(Duration(milliseconds: ms));
+        // Same painter instance: ticks did not rebuild the widget subtree.
+        expect(
+          identical(tester.widget<CustomPaint>(paintFinder).painter, painter),
+          isTrue,
+        );
+        frames.add(await snapshot());
+      }
+      // ...yet the pixels moved, so the animation is still being painted.
+      expect(
+        frames.skip(1).any((f) => !listEquals(f, frames.first)),
+        isTrue,
+      );
+    });
+
+    testWidgets('per-frame: journal tile mood is animated', (tester) async {
+      Get.testMode = true;
+      await MoodHelper.init();
+      await tester.pumpWidget(
+        ScreenUtilInit(
+          designSize: const Size(390, 844),
+          builder: (_, __) => MaterialApp(
+            theme: AppTheme.darkTheme(),
+            home: const Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 180,
+                  height: 180,
+                  child: JournalMoodCardContent(moodIndex: 4, compact: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final mood =
+          tester.widget<AnimatedBloubMood>(find.byType(AnimatedBloubMood));
+      expect(mood.animate, isTrue);
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pumpWidget(const SizedBox());
     });
   });
 }

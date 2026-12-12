@@ -1730,34 +1730,67 @@ class _LiveAnimatedBloubMoodState extends State<_LiveAnimatedBloubMood>
     );
   }
 
+  void _paintFrame(Canvas canvas, Size size) {
+    final pose = _buildTransitionPose();
+    _lastRenderedPose = pose;
+    final phase = _lifeController.value;
+    final sec = phase * 12.0;
+    final blink = _computeBlinkFactor(sec, pose.blinkWeight);
+
+    BloubGeometry.paint(
+      canvas,
+      size,
+      pose: pose,
+      fillColor: widget.fillColor,
+      blinkFactor: blink,
+      dOffsetX: 0.0,
+      dOffsetY: 0.0,
+      dRollDeg: 0.0,
+      breathScale: 1.0,
+      effectPhase: phase,
+    );
+  }
+
+  // Animation ticks only repaint the painter below: no widget rebuild, layout
+  // pass or painter allocation happens per frame.
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: _mergedAnimation,
-        builder: (context, _) {
-          final pose = _buildTransitionPose();
-          _lastRenderedPose = pose;
-          final phase = _lifeController.value;
-          final sec = phase * 12.0;
-          final blink = _computeBlinkFactor(sec, pose.blinkWeight);
-
-          return CustomPaint(
-            size: Size.square(widget.size),
-            painter: _BloubPainter(
-              pose: pose,
-              fillColor: widget.fillColor,
-              blinkFactor: blink,
-              dOffsetX: 0.0,
-              dOffsetY: 0.0,
-              dRollDeg: 0.0,
-              breathScale: 1.0,
-              effectPhase: phase,
-            ),
-          );
-        },
+      child: CustomPaint(
+        size: Size.square(widget.size),
+        painter: _LiveBloubPainter(
+          this,
+          toIndex: _toIndex,
+          fromSnapshot: _frozenFromSnapshot,
+          fillColor: widget.fillColor,
+        ),
       ),
     );
+  }
+}
+
+class _LiveBloubPainter extends CustomPainter {
+  final _LiveAnimatedBloubMoodState state;
+  final int toIndex;
+  final BloubPose? fromSnapshot;
+  final Color? fillColor;
+
+  _LiveBloubPainter(
+    this.state, {
+    required this.toIndex,
+    required this.fromSnapshot,
+    required this.fillColor,
+  }) : super(repaint: state._mergedAnimation);
+
+  @override
+  void paint(Canvas canvas, Size size) => state._paintFrame(canvas, size);
+
+  @override
+  bool shouldRepaint(covariant _LiveBloubPainter oldDelegate) {
+    return !identical(oldDelegate.state, state) ||
+        oldDelegate.toIndex != toIndex ||
+        !identical(oldDelegate.fromSnapshot, fromSnapshot) ||
+        oldDelegate.fillColor != fillColor;
   }
 }
 

@@ -975,7 +975,6 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
         AnimatedBloubMood(
           moodProgress: safeIdx.toDouble(),
           size: 88.w,
-          animate: false,
         ),
         SizedBox(height: 12.h),
         Text(

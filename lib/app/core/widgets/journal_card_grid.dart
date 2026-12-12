@@ -44,7 +44,6 @@ class JournalMoodCardContent extends StatelessWidget {
     final iconWidget = AnimatedBloubMood(
       moodProgress: safeIdx.toDouble(),
       size: iconSize,
-      animate: false,
     );
 
     final decoration = MoodHelper.buildMoodWashDecoration(
