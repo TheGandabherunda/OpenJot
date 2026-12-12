@@ -9,6 +9,8 @@ import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/modules/bookmarks/bookmarks_view.dart';
 import 'package:open_jot/app/modules/drafts/drafts_view.dart';
 import 'package:open_jot/app/modules/insights/insights_bottomsheet.dart';
+import 'package:open_jot/app/modules/open_reflect/open_reflect_sheet.dart';
+import 'package:open_jot/app/modules/open_reflect/widgets/reflect_hold_ring.dart';
 import 'package:open_jot/app/modules/read_journal/read_journal_bottom_sheet.dart';
 import 'package:open_jot/app/modules/search/search_view.dart';
 import 'package:open_jot/app/modules/settings/settings_bottomsheet.dart';
@@ -1210,7 +1212,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
               child: RepaintBoundary(
                 child: Builder(
                   builder: (BuildContext innerContext) {
-                    return CustomIconButton(
+                    final addButton = CustomIconButton(
                     iconSize: 40,
                     iconPadding: EdgeInsets.all(14.w),
                     icon: Icons.add,
@@ -1235,6 +1237,18 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                       });
                     },
                   );
+                    // OpenReflect off: the button is exactly as before, with
+                    // no long-press handler at all.
+                    return Obx(
+                      () => widget.controller.openReflectEnabled.value
+                          ? ReflectHoldRing(
+                              ringColor: appThemeColors.primary,
+                              onHoldComplete: () =>
+                                  showOpenReflectSheet(innerContext),
+                              child: addButton,
+                            )
+                          : addButton,
+                    );
                 },
                 ),
               ),

@@ -1,4 +1,5 @@
 import '../constants.dart';
+import '../open_reflect_strings.dart';
 
 /// Master list of all translatable keys across OpenJot.
 /// Using [AppConstants] values as keys ensures compile-time safety and graceful
@@ -390,6 +391,9 @@ final List<String> allTranslationKeys = <String>[
 
   // Reflection Prompts
   ...AppConstants.reflectionPrompts,
+
+  // OpenReflect
+  ...ReflectStrings.all,
 ];
 
 /// Canonical English translation map (every key maps to itself).

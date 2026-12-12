@@ -72,6 +72,11 @@ dependencies:
   uuid: ^4.5.1
   pointycastle: ^4.0.0
   flutter_secure_storage: ^11.2.0
+  llama_flutter_android: ^0.2.6
+  flutter_tts: ^4.2.5
+  speech_to_text: ^7.5.0
+  background_downloader: ^9.8.0
+  crypto: ^3.0.8
 dev_dependencies:
   # --- TESTING ---
   flutter_test:
@@ -91,6 +96,7 @@ flutter:
   assets:
     - assets/app_icon.svg
     - assets/translations.json.gz
+    - assets/safety/helplines_v1.json
 
   fonts:
     - family: OpenRunde

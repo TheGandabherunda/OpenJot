@@ -7,6 +7,7 @@ import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/services/app_lock_service.dart';
 import 'package:open_jot/app/core/services/hive_service.dart';
 import 'package:open_jot/app/core/services/daily_you_migration_service.dart';
+import 'package:open_jot/app/core/services/open_reflect/device_capability_service.dart';
 import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:path/path.dart' as p;
@@ -41,6 +42,11 @@ class SettingsScreenController extends GetxController {
   var autoDeleteDraftsDays = 7.obs;
   var hideHomeStats = false.obs;
   var hideInsightsStats = false.obs;
+  var openReflectEnabled = false.obs;
+
+  /// False on phones the on-device model cannot run on (32-bit, x86,
+  /// Android 7); the toggle is then shown disabled with an explanation.
+  var openReflectSupported = true.obs;
   var localeCode = 'system'.obs;
   Timer? _draftReloadDebounce;
 
@@ -74,7 +80,27 @@ class SettingsScreenController extends GetxController {
     biometricUnlock.value = _hiveService.encryptionBiometricEnabled;
     hideHomeStats.value = _hiveService.hideHomeStats;
     hideInsightsStats.value = _hiveService.hideInsightsStats;
+    openReflectEnabled.value = _hiveService.openReflectEnabled;
     localeCode.value = _hiveService.localeCode;
+    unawaited(_loadOpenReflectSupport());
+  }
+
+  Future<void> _loadOpenReflectSupport() async {
+    final capability = await DeviceCapability.detect();
+    openReflectSupported.value = capability.supportsOpenReflect;
+    if (!capability.supportsOpenReflect && openReflectEnabled.value) {
+      // A backup restored from a supported phone must not leave a dead toggle on.
+      toggleOpenReflect(false);
+    }
+  }
+
+  void toggleOpenReflect(bool value) {
+    if (value && !openReflectSupported.value) return;
+    openReflectEnabled.value = value;
+    unawaited(_hiveService.setOpenReflectEnabled(value));
+    if (Get.isRegistered<HomeController>()) {
+      Get.find<HomeController>().loadSettings();
+    }
   }
 
   Future<bool> checkAndRequestNotificationPermissions() async {

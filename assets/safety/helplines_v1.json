@@ -1,0 +1,219 @@
+{
+  "schema_version": "1.0.0",
+  "verified_date": "2026-12-11",
+  "review_status": "Numbers supplied with the OpenReflect spec. Tele-MANAS (IN) confirmed; every other entry must be re-checked by a maintainer before each release.",
+  "fallback": {
+    "name": "Find A Helpline (Global Directory)",
+    "url": "https://findahelpline.com",
+    "emergency_numbers": [
+      { "label": "International Mobile Emergency", "display": "112", "tel": "tel:112" },
+      { "label": "North/Latin America Emergency", "display": "911", "tel": "tel:911" }
+    ],
+    "note": "If you have internet access, visit findahelpline.com for verified free helplines in 175+ countries, or dial your local emergency number."
+  },
+  "countries": {
+    "IN": {
+      "country": "India",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Tele-MANAS (Govt. of India / NIMHANS)", "display": "14416", "tel": "tel:14416", "hours": "24/7", "free": true, "gov": true, "note": "20+ Indian languages incl. English, Hindi, Kannada" },
+        { "name": "Tele-MANAS Toll-Free Alternate", "display": "1-800-891-4416", "tel": "tel:18008914416", "hours": "24/7", "free": true, "gov": true }
+      ]
+    },
+    "US": {
+      "country": "United States",
+      "emergency": { "display": "911", "tel": "tel:911" },
+      "helplines": [
+        { "name": "988 Suicide & Crisis Lifeline (SAMHSA)", "display": "988", "tel": "tel:988", "hours": "24/7", "free": true, "gov": true, "sms": "988" }
+      ]
+    },
+    "GB": {
+      "country": "United Kingdom",
+      "emergency": { "display": "999", "tel": "tel:999" },
+      "helplines": [
+        { "name": "NHS 111 Mental Health", "display": "111", "tel": "tel:111", "hours": "24/7", "free": true, "gov": true, "note": "Select Option 2 / mental health" },
+        { "name": "Samaritans", "display": "116 123", "tel": "tel:116123", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "CA": {
+      "country": "Canada",
+      "emergency": { "display": "911", "tel": "tel:911" },
+      "helplines": [
+        { "name": "9-8-8 Suicide Crisis Helpline (PHAC)", "display": "988", "tel": "tel:988", "hours": "24/7", "free": true, "gov": true, "sms": "988", "note": "English & French" }
+      ]
+    },
+    "AU": {
+      "country": "Australia",
+      "emergency": { "display": "000", "tel": "tel:000" },
+      "helplines": [
+        { "name": "Lifeline Australia", "display": "13 11 14", "tel": "tel:131114", "hours": "24/7", "free": true, "gov": false, "sms": "0477131114" },
+        { "name": "Suicide Call Back Service", "display": "1300 659 467", "tel": "tel:1300659467", "hours": "24/7", "free": true, "gov": false, "note": "National crisis counselling" },
+        { "name": "Medicare Mental Health (Govt.)", "display": "1800 595 212", "tel": "tel:1800595212", "hours": "Mon-Fri 08:30-17:00", "free": true, "gov": true, "note": "Non-crisis advice & referrals" }
+      ]
+    },
+    "NZ": {
+      "country": "New Zealand",
+      "emergency": { "display": "111", "tel": "tel:111" },
+      "helplines": [
+        { "name": "1737 Need to Talk? (National Helpline)", "display": "1737", "tel": "tel:1737", "hours": "24/7", "free": true, "gov": true, "sms": "1737" }
+      ]
+    },
+    "IE": {
+      "country": "Ireland",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "HSE YourMentalHealth Info Line", "display": "1800 111 888", "tel": "tel:1800111888", "hours": "24/7", "free": true, "gov": true, "note": "Service navigation" },
+        { "name": "Samaritans Ireland", "display": "116 123", "tel": "tel:116123", "hours": "24/7", "free": true, "gov": false },
+        { "name": "Pieta Crisis Helpline", "display": "1800 247 247", "tel": "tel:1800247247", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "DE": {
+      "country": "Germany",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "TelefonSeelsorge", "display": "0800 111 0 111", "tel": "tel:08001110111", "hours": "24/7", "free": true, "gov": false },
+        { "name": "TelefonSeelsorge (EU Shortcode)", "display": "116 123", "tel": "tel:116123", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "FR": {
+      "country": "France",
+      "emergency": { "display": "15", "tel": "tel:15" },
+      "helplines": [
+        { "name": "3114 Prévention du Suicide (Ministère de la Santé)", "display": "3114", "tel": "tel:3114", "hours": "24/7", "free": true, "gov": true }
+      ]
+    },
+    "ES": {
+      "country": "Spain",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Línea 024 (Ministerio de Sanidad)", "display": "024", "tel": "tel:024", "hours": "24/7", "free": true, "gov": true }
+      ]
+    },
+    "NL": {
+      "country": "Netherlands",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "113 Zelfmoordpreventie (Toll-Free)", "display": "0800-0113", "tel": "tel:08000113", "hours": "24/7", "free": true, "gov": false, "note": "National suicide prevention line" },
+        { "name": "113 Zelfmoordpreventie Shortcode", "display": "113", "tel": "tel:113", "hours": "24/7", "free": false, "gov": false, "note": "Standard carrier rate may apply" }
+      ]
+    },
+    "IT": {
+      "country": "Italy",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Telefono Amico Italia", "display": "02 2327 2327", "tel": "tel:0223272327", "hours": "24/7", "free": false, "gov": false, "note": "Standard landline tariff" },
+        { "name": "Numero Anti Violenza (Govt.)", "display": "1522", "tel": "tel:1522", "hours": "24/7", "free": true, "gov": true, "note": "Violence & abuse support" }
+      ]
+    },
+    "SE": {
+      "country": "Sweden",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Mind Självmordslinjen", "display": "90101", "tel": "tel:90101", "hours": "24/7", "free": true, "gov": false, "note": "Operator opening fee may apply" },
+        { "name": "Hjälplinjen (Public Health Supported)", "display": "90390", "tel": "tel:90390", "hours": "24/7", "free": true, "gov": true, "note": "Adults 18+" },
+        { "name": "1177 Vårdguiden (Healthcare Advice)", "display": "1177", "tel": "tel:1177", "hours": "24/7", "free": true, "gov": true }
+      ]
+    },
+    "AT": {
+      "country": "Austria",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "TelefonSeelsorge Notruf", "display": "142", "tel": "tel:142", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "BE": {
+      "country": "Belgium",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Zelfmoordlijn 1813 (Dutch)", "display": "1813", "tel": "tel:1813", "hours": "24/7", "free": true, "gov": false },
+        { "name": "Centre de Prévention du Suicide (French)", "display": "0800 32 123", "tel": "tel:080032123", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "PL": {
+      "country": "Poland",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Kryzysowy Telefon Zaufania (116sos.pl)", "display": "116 123", "tel": "tel:116123", "hours": "24/7", "free": true, "gov": false },
+        { "name": "Centrum Wsparcia", "display": "800 70 2222", "tel": "tel:800702222", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "SG": {
+      "country": "Singapore",
+      "emergency": { "display": "995", "tel": "tel:995" },
+      "helplines": [
+        { "name": "National Mindline 1771 (MOH / IMH)", "display": "1771", "tel": "tel:1771", "hours": "24/7", "free": false, "gov": true, "note": "Standard telco rates apply" },
+        { "name": "Samaritans of Singapore (SOS)", "display": "1767", "tel": "tel:1767", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "JP": {
+      "country": "Japan",
+      "emergency": { "display": "119", "tel": "tel:119" },
+      "helplines": [
+        { "name": "#いのちSOS (#Inochi SOS)", "display": "0120-061-338", "tel": "tel:0120061338", "hours": "24/7", "free": true, "gov": false, "note": "MHLW-listed national line" },
+        { "name": "よりそいホットライン (Yorisoi Hotline)", "display": "0120-279-338", "tel": "tel:0120279338", "hours": "24/7", "free": true, "gov": false, "note": "MHLW project; press 2 for foreign languages 10:00-22:00" },
+        { "name": "こころの健康相談統一ダイヤル (MHLW)", "display": "0570-064-556", "tel": "tel:0570064556", "hours": "Varies by prefecture", "free": false, "gov": true, "note": "Navi Dial paid" }
+      ]
+    },
+    "KR": {
+      "country": "South Korea",
+      "emergency": { "display": "119", "tel": "tel:119" },
+      "helplines": [
+        { "name": "Suicide Prevention Hotline (MOHW)", "display": "109", "tel": "tel:109", "hours": "24/7", "free": true, "gov": true }
+      ]
+    },
+    "PH": {
+      "country": "Philippines",
+      "emergency": { "display": "911", "tel": "tel:911" },
+      "helplines": [
+        { "name": "NCMH Crisis Hotline (DOH)", "display": "1553", "tel": "tel:1553", "hours": "24/7", "free": true, "gov": true, "note": "Luzon landline toll-free" },
+        { "name": "NCMH Crisis Hotline (Mobile)", "display": "0919-057-1553", "tel": "tel:09190571553", "hours": "24/7", "free": false, "gov": true }
+      ]
+    },
+    "MY": {
+      "country": "Malaysia",
+      "emergency": { "display": "999", "tel": "tel:999" },
+      "helplines": [
+        { "name": "Talian HEAL (MOH / KKM)", "display": "15555", "tel": "tel:15555", "hours": "08:00-00:00 daily", "free": true, "gov": true, "note": "Zero-rated by telcos" },
+        { "name": "Talian Kasih (KPWKM)", "display": "15999", "tel": "tel:15999", "hours": "24/7", "free": true, "gov": true },
+        { "name": "Befrienders KL", "display": "03-7627 2929", "tel": "tel:0376272929", "hours": "24/7", "free": true, "gov": false }
+      ]
+    },
+    "ID": {
+      "country": "Indonesia",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "Healing 119 (Kemenkes RI)", "display": "119", "tel": "tel:119", "hours": "24/7", "free": true, "gov": true, "note": "Select ext. 8 for mental health" }
+      ]
+    },
+    "AE": {
+      "country": "United Arab Emirates",
+      "emergency": { "display": "998", "tel": "tel:998" },
+      "helplines": [
+        { "name": "800-SAKINA (DoH Abu Dhabi)", "display": "800 725462", "tel": "tel:800725462", "hours": "24/7", "free": true, "gov": true },
+        { "name": "800-HOPE National Mental Support Line", "display": "800 4673", "tel": "tel:8004673", "hours": "08:00-20:00 daily", "free": true, "gov": true }
+      ]
+    },
+    "BR": {
+      "country": "Brazil",
+      "emergency": { "display": "192", "tel": "tel:192" },
+      "helplines": [
+        { "name": "CVV — Centro de Valorização da Vida", "display": "188", "tel": "tel:188", "hours": "24/7", "free": true, "gov": false, "note": "National emotional support & suicide prevention" }
+      ]
+    },
+    "MX": {
+      "country": "Mexico",
+      "emergency": { "display": "911", "tel": "tel:911" },
+      "helplines": [
+        { "name": "Línea de la Vida (CONASAMA / Salud)", "display": "800 911 2000", "tel": "tel:8009112000", "hours": "24/7", "free": true, "gov": true }
+      ]
+    },
+    "ZA": {
+      "country": "South Africa",
+      "emergency": { "display": "112", "tel": "tel:112" },
+      "helplines": [
+        { "name": "SADAG Suicide Crisis Helpline", "display": "0800 567 567", "tel": "tel:0800567567", "hours": "24/7", "free": true, "gov": false },
+        { "name": "LifeLine South Africa", "display": "0861 322 322", "tel": "tel:0861322322", "hours": "24/7", "free": false, "gov": false }
+      ]
+    }
+  }
+}

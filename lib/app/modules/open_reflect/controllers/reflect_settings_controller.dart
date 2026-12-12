@@ -1,0 +1,111 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:get/get.dart';
+
+import '../../../core/services/hive_service.dart';
+import '../../../core/services/open_reflect/helpline_directory.dart';
+import '../../../core/services/open_reflect/region_service.dart';
+import 'chat_history_controller.dart';
+
+/// OpenReflect's own settings, shown inside the sheet.
+class ReflectSettingsController extends GetxController {
+  final HiveService hive;
+  final ChatHistoryController history;
+
+  ReflectSettingsController({required this.hive, required this.history});
+
+  final RxBool moodOrganization = true.obs;
+  final RxBool defaultTemporary = false.obs;
+  final RxInt autoDeleteDays = 0.obs;
+  final RxBool autoSpeak = false.obs;
+
+  /// Manual helpline country, or null for automatic.
+  final RxnString regionOverride = RxnString();
+
+  /// What automatic detection found (null = unknown → global fallback).
+  final RxnString detectedRegion = RxnString();
+  final RxnString trustedContact = RxnString();
+  final Rxn<HelplineDirectory> directory = Rxn<HelplineDirectory>();
+
+  String? get effectiveRegion => regionOverride.value ?? detectedRegion.value;
+
+  CountryHelplines? get helplines => directory.value?.forCountry(effectiveRegion);
+
+  /// App language (or the phone language when it follows the system).
+  Locale get _appLocale {
+    final code = hive.localeCode;
+    if (code == 'system') return PlatformDispatcher.instance.locale;
+    final parts = code.split('_');
+    return Locale(parts.first, parts.length > 1 ? parts[1] : null);
+  }
+
+  /// Recogniser locale such as 'kn-IN'; the region falls back to the
+  /// helpline country so Indian English and Kannada pick Indian models.
+  String? get speechLocale {
+    final l = _appLocale;
+    final region = l.countryCode ?? effectiveRegion;
+    return region == null ? l.languageCode : '${l.languageCode}-$region';
+  }
+
+  /// Voice for Latin-script replies (Kannada/Hindi script picks its own).
+  String get latinVoiceLanguage {
+    final l = _appLocale;
+    if (l.languageCode == 'en') {
+      return effectiveRegion == 'IN' ? 'en-IN' : 'en-${l.countryCode ?? 'US'}';
+    }
+    return l.countryCode == null ? l.languageCode : '${l.languageCode}-${l.countryCode}';
+  }
+
+  @override
+  void onInit() {
+    super.onInit();
+    moodOrganization.value = hive.openReflectMoodOrganization;
+    defaultTemporary.value = hive.openReflectDefaultTemporary;
+    autoDeleteDays.value = hive.openReflectAutoDeleteDays;
+    autoSpeak.value = hive.openReflectAutoSpeak;
+    regionOverride.value = hive.openReflectHelplineRegion;
+    trustedContact.value = hive.openReflectTrustedContact;
+    unawaited(_loadRegion());
+  }
+
+  Future<void> _loadRegion() async {
+    directory.value = await HelplineDirectory.load();
+    detectedRegion.value = await RegionService.detect();
+  }
+
+  Future<void> setMoodOrganization(bool v) async {
+    moodOrganization.value = v;
+    await hive.setOpenReflectMoodOrganization(v);
+    history.refreshList();
+  }
+
+  Future<void> setDefaultTemporary(bool v) async {
+    defaultTemporary.value = v;
+    await hive.setOpenReflectDefaultTemporary(v);
+  }
+
+  Future<void> setAutoDeleteDays(int days) async {
+    autoDeleteDays.value = days;
+    await hive.setOpenReflectAutoDeleteDays(days);
+    if (days > 0) await history.runAutoDelete();
+  }
+
+  Future<void> setAutoSpeak(bool v) async {
+    autoSpeak.value = v;
+    await hive.setOpenReflectAutoSpeak(v);
+  }
+
+  Future<void> setRegionOverride(String? iso) async {
+    regionOverride.value = iso;
+    await hive.setOpenReflectHelplineRegion(iso);
+  }
+
+  Future<void> setTrustedContact(String? number) async {
+    final clean = (number ?? '').trim();
+    trustedContact.value = clean.isEmpty ? null : clean;
+    await hive.setOpenReflectTrustedContact(trustedContact.value);
+  }
+
+  Future<int> deleteAllHistory() => history.deleteAll();
+}

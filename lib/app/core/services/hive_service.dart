@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:open_jot/app/core/models/journal_entry.dart';
+import 'package:open_jot/app/core/models/reflect_chat.dart';
 import 'package:open_jot/app/core/services/crypto_service.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:path/path.dart' as p;
@@ -37,6 +38,14 @@ class HiveService extends GetxService {
   bool get isJournalsBoxOpen => _journalsBox != null && _journalsBox!.isOpen;
   bool get hasActiveDek => _activeDek != null;
 
+  // OpenReflect chat history. Opened, locked and re-encrypted together with the
+  // journals box so it is never readable while journals are locked.
+  Box<ReflectChatSession>? _reflectChatsBox;
+  bool get isReflectChatsBoxOpen =>
+      _reflectChatsBox != null && _reflectChatsBox!.isOpen;
+  Box<ReflectChatSession>? get reflectChatsBox =>
+      isReflectChatsBoxOpen ? _reflectChatsBox : null;
+
   Box<JournalEntry> get journalsBox {
     final box = _journalsBox;
     if (box == null || !box.isOpen) {
@@ -56,10 +65,155 @@ class HiveService extends GetxService {
 
     if (!dbEncryptionEnabled) {
       _journalsBox = await Hive.openBox<JournalEntry>(AppConstants.journalsBoxName);
+      await _openReflectChatsBox(null);
       await _runPostOpenJournalSetup(appDocumentDir, runGC: runGC);
     }
 
     return this;
+  }
+
+  /// Opens the chat box with [cipherKey]. If an interrupted key switch left
+  /// the file under the other key we hold, that key is detected from the
+  /// file's first record (no failed open, which Hive would truncate or report
+  /// as an unhandled error) and the box is rewritten to [cipherKey]. A file no
+  /// key matches is copied aside before Hive opens it.
+  Future<void> _openReflectChatsBox(Uint8List? cipherKey) async {
+    if (isReflectChatsBoxOpen) return;
+    final appDocDir = await getApplicationDocumentsDirectory();
+    final file = File(p.join(
+      appDocDir.path,
+      '${AppConstants.reflectChatsBoxName}${AppConstants.hiveExtension}',
+    ));
+
+    final candidates = <Uint8List?>[cipherKey];
+    if (cipherKey != null) {
+      candidates.add(null);
+    } else if (_activeDek != null) {
+      candidates.add(Uint8List.fromList(_activeDek!));
+    }
+
+    var openKey = cipherKey;
+    File? keptCopy;
+    final firstFrame = await _readFirstHiveFrame(file);
+    if (firstFrame != null) {
+      final match = candidates.where((k) =>
+          _hiveCrc32(firstFrame.body, seed: _keyCrcOf(k)) == firstFrame.stored);
+      if (match.isNotEmpty) {
+        openKey = match.first;
+      } else {
+        keptCopy = await _copyAsideReflectChatsFile(file);
+      }
+    }
+
+    _reflectChatsBox = await Hive.openBox<ReflectChatSession>(
+      AppConstants.reflectChatsBoxName,
+      encryptionCipher: openKey != null ? AesGcmHiveCipher(openKey) : null,
+    );
+    if (!identical(openKey, cipherKey)) {
+      await _rewriteReflectChatsBox(cipherKey);
+    }
+    if (keptCopy != null) {
+      debugPrint('OpenReflect chats could not be read; kept at ${keptCopy.path}');
+    }
+  }
+
+  static int _keyCrcOf(Uint8List? key) =>
+      key == null ? 0 : AesGcmHiveCipher(key).calculateKeyCrc();
+
+  /// First record of a Hive file: the bytes its checksum covers and the
+  /// stored checksum (Hive seeds that checksum with the key's CRC, 0 when
+  /// plain). Null when the file is missing, empty or too short.
+  static Future<({Uint8List body, int stored})?> _readFirstHiveFrame(
+      File file) async {
+    if (!await file.exists()) return null;
+    final raf = await file.open();
+    try {
+      final total = await raf.length();
+      if (total < 8) return null;
+      final header = await raf.read(4);
+      final frameLength =
+          header[0] | header[1] << 8 | header[2] << 16 | header[3] << 24;
+      if (frameLength < 8 || frameLength > total) return null;
+      await raf.setPosition(0);
+      final frame = await raf.read(frameLength);
+      final stored = frame[frameLength - 4] |
+          frame[frameLength - 3] << 8 |
+          frame[frameLength - 2] << 16 |
+          frame[frameLength - 1] << 24;
+      return (body: frame.sublist(0, frameLength - 4), stored: stored);
+    } finally {
+      await raf.close();
+    }
+  }
+
+  /// Same CRC-32 Hive uses for record checksums.
+  static int _hiveCrc32(Uint8List bytes, {int seed = 0}) {
+    var crc = seed ^ 0xffffffff;
+    for (final b in bytes) {
+      crc ^= b;
+      for (var i = 0; i < 8; i++) {
+        crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xedb88320 : crc >> 1;
+      }
+    }
+    return crc ^ 0xffffffff;
+  }
+
+  Future<File?> _copyAsideReflectChatsFile(File file) async {
+    if (!await file.exists() || await file.length() == 0) return null;
+    return file.copy(p.join(
+      file.parent.path,
+      '${AppConstants.reflectChatsBoxName}_unreadable_'
+      '${DateTime.now().millisecondsSinceEpoch}.bak',
+    ));
+  }
+
+  /// Atomically rewrites the open chat box under [cipherKey] (null = plain),
+  /// mirroring [_rewriteJournalsBox].
+  Future<void> _rewriteReflectChatsBox(Uint8List? cipherKey) async {
+    final currentBox = _reflectChatsBox;
+    if (currentBox == null || !currentBox.isOpen) return;
+    final appDocDir = await getApplicationDocumentsDirectory();
+    const tempBoxName = 'openreflect_chats_migration_tmp';
+    final snapshot = currentBox.toMap().map(
+          (key, value) => MapEntry(key, value.copyWith()),
+        );
+
+    await _deleteBoxFilesIfPresent(appDocDir.path, tempBoxName);
+    final stagingBox = await Hive.openBox<ReflectChatSession>(
+      tempBoxName,
+      encryptionCipher: cipherKey != null ? AesGcmHiveCipher(cipherKey) : null,
+    );
+    try {
+      if (snapshot.isNotEmpty) await stagingBox.putAll(snapshot);
+      if (stagingBox.length != snapshot.length) {
+        throw StateError(
+          'Chat migration count mismatch: expected ${snapshot.length}, got ${stagingBox.length}.',
+        );
+      }
+      await stagingBox.flush();
+    } catch (_) {
+      await stagingBox.close();
+      await _deleteBoxFilesIfPresent(appDocDir.path, tempBoxName);
+      rethrow;
+    }
+    await stagingBox.close();
+
+    await currentBox.close();
+    _reflectChatsBox = null;
+    await _deleteBoxFilesIfPresent(
+        appDocDir.path, AppConstants.reflectChatsBoxName);
+    await File(p.join(appDocDir.path, '$tempBoxName${AppConstants.hiveExtension}'))
+        .rename(p.join(
+      appDocDir.path,
+      '${AppConstants.reflectChatsBoxName}${AppConstants.hiveExtension}',
+    ));
+    await _deleteBoxFilesIfPresent(appDocDir.path, tempBoxName, keepHive: true);
+
+    _reflectChatsBox = await Hive.openBox<ReflectChatSession>(
+      AppConstants.reflectChatsBoxName,
+      encryptionCipher: cipherKey != null ? AesGcmHiveCipher(cipherKey) : null,
+      crashRecovery: false,
+    );
   }
 
   Future<void> _runPostOpenJournalSetup(
@@ -94,6 +248,7 @@ class HiveService extends GetxService {
       AppConstants.journalsBoxName,
       encryptionCipher: AesGcmHiveCipher(dek),
     );
+    await _openReflectChatsBox(dek);
     await _runPostOpenJournalSetup(appDocumentDir, runGC: runGC);
     if (Get.isRegistered<HomeController>()) {
       Get.find<HomeController>().attachJournalListener();
@@ -106,6 +261,10 @@ class HiveService extends GetxService {
       await _journalsBox!.close();
     }
     _journalsBox = null;
+    if (isReflectChatsBoxOpen) {
+      await _reflectChatsBox!.close();
+    }
+    _reflectChatsBox = null;
   }
 
   Future<void> _deleteBoxFilesIfPresent(
@@ -128,6 +287,9 @@ class HiveService extends GetxService {
   /// Atomically rewrites `journals.hive` using a staged temporary Hive box
   /// so an interruption never corrupts or deletes user journal entries.
   Future<void> _rewriteJournalsBox({Uint8List? cipherKey}) async {
+    if (!isReflectChatsBoxOpen) {
+      await _openReflectChatsBox(_activeDek);
+    }
     final currentBox = journalsBox;
     final appDocDir = await getApplicationDocumentsDirectory();
     const tempBoxName = 'journals_migration_tmp';
@@ -184,6 +346,10 @@ class HiveService extends GetxService {
       AppConstants.journalsBoxName,
       encryptionCipher: cipherKey != null ? AesGcmHiveCipher(cipherKey) : null,
     );
+
+    // Only after journals switched keys. If this step is interrupted, the next
+    // open finds chats under the other key and finishes the rewrite.
+    await _rewriteReflectChatsBox(cipherKey);
     if (cipherKey != null) {
       _setActiveDek(cipherKey);
     } else {
@@ -602,6 +768,9 @@ class HiveService extends GetxService {
     _registerIfMissing(DocumentAdapter());
     _registerIfMissing(AssetEntityAdapter());
     _registerIfMissing(DurationAdapter());
+    _registerIfMissing(ReflectChatSessionAdapter());
+    _registerIfMissing(ReflectChatMessageAdapter());
+    _registerIfMissing(ReflectModelInfoAdapter());
 
     _adaptersRegistered = true;
   }
@@ -711,6 +880,63 @@ class HiveService extends GetxService {
       settingsBox.put(AppConstants.encryptionBiometricEnabledKey, value);
 
   bool get shouldShowAppLock => dbEncryptionEnabled || appLockEnabled;
+
+  // OpenReflect settings.
+  bool get openReflectEnabled =>
+      settingsBox.get(AppConstants.openReflectEnabledKey, defaultValue: false);
+  Future<void> setOpenReflectEnabled(bool value) =>
+      settingsBox.put(AppConstants.openReflectEnabledKey, value);
+
+  bool get openReflectMoodOrganization => settingsBox
+      .get(AppConstants.openReflectMoodOrganizationKey, defaultValue: true);
+  Future<void> setOpenReflectMoodOrganization(bool value) =>
+      settingsBox.put(AppConstants.openReflectMoodOrganizationKey, value);
+
+  bool get openReflectDefaultTemporary => settingsBox
+      .get(AppConstants.openReflectDefaultTemporaryKey, defaultValue: false);
+  Future<void> setOpenReflectDefaultTemporary(bool value) =>
+      settingsBox.put(AppConstants.openReflectDefaultTemporaryKey, value);
+
+  /// 0 = never, otherwise 30 or 90.
+  int get openReflectAutoDeleteDays =>
+      settingsBox.get(AppConstants.openReflectAutoDeleteDaysKey, defaultValue: 0);
+  Future<void> setOpenReflectAutoDeleteDays(int days) =>
+      settingsBox.put(AppConstants.openReflectAutoDeleteDaysKey, days);
+
+  DateTime? get openReflectLastAutoDelete =>
+      settingsBox.get(AppConstants.openReflectLastAutoDeleteKey) as DateTime?;
+  Future<void> setOpenReflectLastAutoDelete(DateTime value) =>
+      settingsBox.put(AppConstants.openReflectLastAutoDeleteKey, value);
+
+  bool get openReflectAutoSpeak =>
+      settingsBox.get(AppConstants.openReflectAutoSpeakKey, defaultValue: false);
+  Future<void> setOpenReflectAutoSpeak(bool value) =>
+      settingsBox.put(AppConstants.openReflectAutoSpeakKey, value);
+
+  /// Manual ISO country override, or null for auto-detect.
+  String? get openReflectHelplineRegion =>
+      settingsBox.get(AppConstants.openReflectHelplineRegionKey) as String?;
+  Future<void> setOpenReflectHelplineRegion(String? iso) => iso == null
+      ? settingsBox.delete(AppConstants.openReflectHelplineRegionKey)
+      : settingsBox.put(AppConstants.openReflectHelplineRegionKey, iso);
+
+  String? get openReflectTrustedContact =>
+      settingsBox.get(AppConstants.openReflectTrustedContactKey) as String?;
+  Future<void> setOpenReflectTrustedContact(String? number) =>
+      (number == null || number.trim().isEmpty)
+          ? settingsBox.delete(AppConstants.openReflectTrustedContactKey)
+          : settingsBox.put(AppConstants.openReflectTrustedContactKey, number.trim());
+
+  String? get openReflectSelectedModel =>
+      settingsBox.get(AppConstants.openReflectSelectedModelKey) as String?;
+  Future<void> setOpenReflectSelectedModel(String? id) => id == null
+      ? settingsBox.delete(AppConstants.openReflectSelectedModelKey)
+      : settingsBox.put(AppConstants.openReflectSelectedModelKey, id);
+
+  bool get openReflectSttNoticeAcknowledged => settingsBox
+      .get(AppConstants.openReflectSttNoticeAckKey, defaultValue: false);
+  Future<void> setOpenReflectSttNoticeAcknowledged(bool value) =>
+      settingsBox.put(AppConstants.openReflectSttNoticeAckKey, value);
 
   bool get hideHomeStats =>
       settingsBox.get(AppConstants.hideHomeStatsKey, defaultValue: false);
@@ -955,6 +1181,9 @@ class HiveService extends GetxService {
     AppConstants.encryptionKdfIterationsKey,
     AppConstants.encryptionWrappedDekKey,
     AppConstants.encryptionBiometricEnabledKey,
+    // Stays on this phone: a personal number, and model files never travel.
+    AppConstants.openReflectTrustedContactKey,
+    AppConstants.openReflectSelectedModelKey,
   };
 
   Future<File?> _createPortableSettingsBoxFile(Directory appDocDir) async {
@@ -1012,6 +1241,28 @@ class HiveService extends GetxService {
     return await file.exists() ? file : null;
   }
 
+  /// Plain copy of the chat history for the backup archive, written the same
+  /// way as the journals copy so backups restore on any device.
+  Future<File?> _createPortableReflectChatsBoxFile(Directory appDocDir) async {
+    final chats = reflectChatsBox;
+    if (chats == null || chats.isEmpty) return null;
+    const tempChatsBoxName = 'openreflect_chats_backup_plain_tmp';
+    await _deleteBoxFilesIfPresent(appDocDir.path, tempChatsBoxName);
+    final stagingBox = await Hive.openBox<ReflectChatSession>(tempChatsBoxName);
+    try {
+      await stagingBox.putAll(
+        chats.toMap().map((key, value) => MapEntry(key, value.copyWith())),
+      );
+      await stagingBox.flush();
+    } finally {
+      await stagingBox.close();
+    }
+    final file = File(
+      p.join(appDocDir.path, '$tempChatsBoxName${AppConstants.hiveExtension}'),
+    );
+    return await file.exists() ? file : null;
+  }
+
   Future<File?> createBackupArchiveFile({
     String? encryptionPassword,
     void Function(double progress)? onProgress,
@@ -1063,6 +1314,14 @@ class HiveService extends GetxService {
         queueArchiveFile(
           portableJournalsFile.path,
           '${AppConstants.journalsBoxName}${AppConstants.hiveExtension}',
+        );
+      }
+      final portableChatsFile =
+          await _createPortableReflectChatsBoxFile(appDocDir);
+      if (portableChatsFile != null) {
+        queueArchiveFile(
+          portableChatsFile.path,
+          '${AppConstants.reflectChatsBoxName}${AppConstants.hiveExtension}',
         );
       }
       final portableSettingsFile =
@@ -1205,7 +1464,9 @@ class HiveService extends GetxService {
 
       // 4. Add Versioned Manifest to archive
       final rootManifest = {
-        'version': '1.0.0',
+        // 2.0.0 adds openreflect_chats.hive. Older app versions only check
+        // that a version exists and ignore the extra file.
+        'version': AppConstants.backupFormatVersion,
         'timestamp': DateTime.now().toIso8601String(),
         'entries': mediaManifest,
         if (waveformsManifest.isNotEmpty) 'waveforms': waveformsManifest,
@@ -1477,12 +1738,32 @@ class HiveService extends GetxService {
         return false;
       }
 
+      // A backup without chat history keeps the chats already on this phone.
+      // Hold them in memory: restore drops this phone's encryption key, so an
+      // encrypted chats file could not be reopened afterwards.
+      final backupHasChats = await File(p.join(
+        tempDir.path,
+        '${AppConstants.reflectChatsBoxName}${AppConstants.hiveExtension}',
+      )).exists();
+      final keptChats = backupHasChats
+          ? null
+          : reflectChatsBox?.toMap().map(
+                (key, value) => MapEntry(key, value.copyWith()),
+              );
+
       // Close Hive before replacing files
       await Hive.close();
       _journalsBox = null;
+      _reflectChatsBox = null;
       hiveWasClosed = true;
 
-      for (var boxName in [AppConstants.journalsBoxName, AppConstants.settingsBoxName]) {
+      // A backup without chat history (made before OpenReflect) leaves the
+      // chats already on this phone as they are.
+      for (var boxName in [
+        AppConstants.journalsBoxName,
+        AppConstants.settingsBoxName,
+        AppConstants.reflectChatsBoxName,
+      ]) {
         final tempBoxFile = File(p.join(tempDir.path, '$boxName${AppConstants.hiveExtension}'));
         if (await tempBoxFile.exists()) {
           await _deleteBoxFilesIfPresent(appDocDir.path, boxName, keepHive: true);
@@ -1500,9 +1781,35 @@ class HiveService extends GetxService {
       }
       await settingsBox.flush();
 
+      // Set the old chats file aside (not deleted) until the chats are written
+      // back, so a failure here never loses them.
+      File? chatsAside;
+      if (keptChats != null) {
+        await _deleteBoxFilesIfPresent(
+          appDocDir.path,
+          AppConstants.reflectChatsBoxName,
+          keepHive: true,
+        );
+        final chatsFile = File(p.join(
+          appDocDir.path,
+          '${AppConstants.reflectChatsBoxName}${AppConstants.hiveExtension}',
+        ));
+        if (await chatsFile.exists()) {
+          chatsAside = await chatsFile.rename(p.join(
+            appDocDir.path,
+            '${AppConstants.reflectChatsBoxName}_restore_keep.bak',
+          ));
+        }
+      }
+
       // Re-initialize Hive unencrypted first (SKIP GC during restore to prevent race condition)
       await init(runGC: false);
       hiveWasClosed = false;
+      if (keptChats != null && keptChats.isNotEmpty) {
+        await reflectChatsBox?.putAll(keptChats);
+        await reflectChatsBox?.flush();
+      }
+      await chatsAside?.delete();
       onProgress?.call(0.4);
 
       final persistentMediaDir = Directory(p.join(appDocDir.path, 'media'));

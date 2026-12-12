@@ -317,6 +317,26 @@ class AppConstants {
   // Hive Service
   static const String settingsBoxName = 'settings';
   static const String journalsBoxName = 'journals';
+
+  // OpenReflect storage. Chats follow the journals box encryption and are
+  // included in backups; model metadata and the trusted contact stay on device.
+  static const String reflectChatsBoxName = 'openreflect_chats';
+  static const String reflectModelsBoxName = 'openreflect_models';
+  static const String openReflectEnabledKey = 'openReflectEnabled';
+  static const String openReflectMoodOrganizationKey =
+      'openReflectMoodOrganization';
+  static const String openReflectDefaultTemporaryKey =
+      'openReflectDefaultTemporary';
+  static const String openReflectAutoDeleteDaysKey = 'openReflectAutoDeleteDays';
+  static const String openReflectLastAutoDeleteKey = 'openReflectLastAutoDelete';
+  static const String openReflectAutoSpeakKey = 'openReflectAutoSpeak';
+  static const String openReflectHelplineRegionKey =
+      'openReflectHelplineRegion';
+  static const String openReflectTrustedContactKey =
+      'openReflectTrustedContact';
+  static const String openReflectSelectedModelKey = 'openReflectSelectedModel';
+  static const String openReflectSttNoticeAckKey = 'openReflectSttNoticeAck';
+  static const String backupFormatVersion = '2.0.0';
   static const String isFirstLaunchKey = 'isFirstLaunch';
   static const String themeKey = 'theme';
   static const String pitchBlackKey = 'pitchBlack';

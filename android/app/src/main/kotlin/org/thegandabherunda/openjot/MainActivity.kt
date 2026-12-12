@@ -34,6 +34,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val LOCATION_CHANNEL = "foss_location"
     private val SHARE_CHANNEL = "app.channel.shared.data"
     private val CRYPTO_CHANNEL = "openjot/native_crypto"
+    private val OPENREFLECT_DEVICE_CHANNEL = "org.thegandabherunda.openjot/openreflect_device"
     private val REQUEST_CODE = 1001
     private val cryptoExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -204,6 +205,34 @@ class MainActivity : FlutterFragmentActivity() {
                     val files = args?.get("files") as? List<String>
                     shareContent(text, files)
                     result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        // OpenReflect: helpline country from the cellular network / SIM. Needs no
+        // permission and works offline.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, OPENREFLECT_DEVICE_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getCountryIso" -> {
+                    try {
+                        val tm = getSystemService(TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
+                        result.success(mapOf(
+                            "network" to tm?.networkCountryIso,
+                            "sim" to tm?.simCountryIso,
+                        ))
+                    } catch (e: Exception) {
+                        result.success(mapOf("network" to null, "sim" to null))
+                    }
+                }
+                // Free bytes where models are stored, checked before a download.
+                "getFreeBytes" -> {
+                    try {
+                        val path = call.argument<String>("path") ?: filesDir.absolutePath
+                        result.success(android.os.StatFs(path).availableBytes)
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
                 }
                 else -> result.notImplemented()
             }

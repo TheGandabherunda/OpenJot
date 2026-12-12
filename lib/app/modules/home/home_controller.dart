@@ -38,6 +38,7 @@ class HomeController extends GetxController {
   final currentSortType = 'time'.obs;
   final hideHomeStats = false.obs;
   final hideInsightsStats = false.obs;
+  final openReflectEnabled = false.obs;
 
   bool _statsDirty = true;
   bool _tagsDirty = true;
@@ -104,6 +105,7 @@ class HomeController extends GetxController {
   void loadSettings() {
     hideHomeStats.value = _hiveService.hideHomeStats;
     hideInsightsStats.value = _hiveService.hideInsightsStats;
+    openReflectEnabled.value = _hiveService.openReflectEnabled;
   }
 
   Future<void> _warmUpVisualCaches() async {

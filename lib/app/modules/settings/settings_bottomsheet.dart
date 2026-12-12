@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/core/constants.dart';
+import 'package:open_jot/app/core/open_reflect_strings.dart';
 import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/modules/settings/about_screen.dart';
 import 'package:open_jot/app/modules/settings/language_bottomsheet.dart';
@@ -462,6 +463,28 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                       palette: palette,
                       value: controller.hideInsightsStats.value,
                       onChanged: controller.toggleHideInsightsStats,
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(height: 22.h),
+
+              // OpenReflect: the only OpenReflect control in main Settings.
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    GroupedSettingsToggleRow(
+                      title: ReflectStrings.enableOpenReflect.tr,
+                      subtitle: controller.openReflectSupported.value
+                          ? ReflectStrings.enableOpenReflectSubtitle.tr
+                          : ReflectStrings.openReflectUnsupported.tr,
+                      icon: Icons.self_improvement_rounded,
+                      palette: palette,
+                      value: controller.openReflectEnabled.value,
+                      onChanged: controller.openReflectSupported.value
+                          ? controller.toggleOpenReflect
+                          : (_) {},
                     ),
                   ],
                 ),

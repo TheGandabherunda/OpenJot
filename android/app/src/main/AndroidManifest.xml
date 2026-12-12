@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- llama_flutter_android declares minSdk 26 but uses no API above 24 in
+         its Kotlin code. OpenJot still supports Android 7; OpenReflect checks
+         the Android version at runtime and stays off below Android 8. -->
+    <uses-sdk tools:overrideLibrary="com.write4me.llama_flutter_android" />
 
     <!-- Permissions -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -170,6 +176,18 @@
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="mailto" />
+        </intent>
+        <!-- OpenReflect support card: opens the dialer pre-filled (no CALL_PHONE). -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <!-- OpenReflect voice: find the phone's speech recogniser and TTS engine. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
     </queries>
 
