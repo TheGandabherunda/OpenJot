@@ -50,11 +50,15 @@ class ReflectPipeline {
 
   ReflectPipeline(this.engine, {this.compactPrompt = false});
 
+  /// [isStopped] reports that the user pressed Stop: whatever was generated
+  /// so far is kept if it passes the guard, and no retry is started.
   Stream<ReflectTurnEvent> run({
     required List<ReflectChatMessage> history,
     required String userText,
     required ReflectMode mode,
+    bool Function()? isStopped,
   }) async* {
+    bool stopped() => isStopped?.call() ?? false;
     final check = OpenReflectCrisisPreCheck.evaluate(userText);
     if (check.triggered) {
       yield ReflectCrisisEvent(check);
@@ -71,15 +75,28 @@ class ReflectPipeline {
         : ReflectGenerationConfig.text;
 
     String first;
+    final firstBuffer = StringBuffer();
     try {
-      final buffer = StringBuffer();
       await for (final token in engine.generate(messages, baseConfig)) {
-        buffer.write(token);
-        yield ReflectPartialEvent(buffer.toString());
+        firstBuffer.write(token);
+        yield ReflectPartialEvent(firstBuffer.toString());
+        if (stopped()) break;
       }
-      first = buffer.toString().trim();
+      first = firstBuffer.toString().trim();
     } catch (e) {
-      yield ReflectErrorEvent(e);
+      if (!stopped()) {
+        yield ReflectErrorEvent(e);
+        return;
+      }
+      first = firstBuffer.toString().trim();
+    }
+
+    if (stopped()) {
+      // Never start a second generation after Stop.
+      if (first.isNotEmpty &&
+          OpenReflectOutputGuard.check(first) == OutputGuardVerdict.pass) {
+        yield ReflectReplyEvent(first);
+      }
       return;
     }
 
@@ -108,11 +125,13 @@ class ReflectPipeline {
         ),
       )) {
         buffer.write(token);
+        if (stopped()) break;
       }
       second = buffer.toString().trim();
     } catch (_) {
       second = '';
     }
+    if (stopped() && second.isEmpty) return;
     switch (OpenReflectOutputGuard.check(second)) {
       case OutputGuardVerdict.pass when second.isNotEmpty:
         yield ReflectReplyEvent(second);

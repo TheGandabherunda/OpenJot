@@ -1237,17 +1237,17 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                       });
                     },
                   );
-                    // OpenReflect off: the button is exactly as before, with
-                    // no long-press handler at all.
+                    // Same tree either way: with OpenReflect off the ring adds
+                    // no gesture or painting, so the button is exactly as
+                    // before, and toggling never recreates it.
                     return Obx(
-                      () => widget.controller.openReflectEnabled.value
-                          ? ReflectHoldRing(
-                              ringColor: appThemeColors.primary,
-                              onHoldComplete: () =>
-                                  showOpenReflectSheet(innerContext),
-                              child: addButton,
-                            )
-                          : addButton,
+                      () => ReflectHoldRing(
+                        enabled: widget.controller.openReflectEnabled.value,
+                        ringColor: appThemeColors.primary,
+                        onHoldComplete: () =>
+                            showOpenReflectSheet(innerContext),
+                        child: addButton,
+                      ),
                     );
                 },
                 ),

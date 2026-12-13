@@ -5,14 +5,16 @@ import 'package:get/get.dart';
 
 import '../../../core/services/hive_service.dart';
 import '../../../core/services/open_reflect/device_capability_service.dart';
+import '../../../core/services/open_reflect/inference_guard.dart';
+import '../../../core/services/open_reflect/llama_engine.dart';
 import '../../../core/services/open_reflect/llm_engine.dart';
 import '../../../core/services/open_reflect/model_catalog.dart';
 import '../../../core/services/open_reflect/model_download_service.dart';
 
 /// Which model is selected, whether it is loaded, and when to free its memory.
 ///
-/// The model is loaded lazily on the first message and unloaded 60 s after
-/// the sheet closes, or right away when Android reports memory pressure.
+/// The model is loaded lazily on the first message and released as soon as
+/// the sheet closes or Android reports memory pressure.
 class ModelManagerController extends GetxController {
   final HiveService hive;
   final LlmEngine engine;
@@ -24,15 +26,11 @@ class ModelManagerController extends GetxController {
     required this.downloads,
   });
 
-  static const Duration idleUnload = Duration(seconds: 60);
-
   final RxnString selectedId = RxnString();
   final RxBool loading = false.obs;
   final RxInt totalRamMb = 0.obs;
   final Rx<Map<String, ReflectDownloadStatus>> statuses =
       Rx<Map<String, ReflectDownloadStatus>>(<String, ReflectDownloadStatus>{});
-
-  Timer? _idleTimer;
 
   ReflectCatalogEntry? get selected => ReflectModelCatalog.byId(selectedId.value);
 
@@ -77,9 +75,10 @@ class ModelManagerController extends GetxController {
     if (engine.isLoaded) await engine.unload();
   }
 
-  /// Loads the selected model if needed. Returns false when there is none.
+  /// Loads the selected model if needed. Returns false when there is none;
+  /// throws [ReflectInferenceException] (loadFailed) when loading fails, so
+  /// the chat shows an error instead of waiting.
   Future<bool> ensureLoaded() async {
-    cancelIdleUnload();
     final entry = selected;
     if (entry == null || !downloads.isReady(entry.id)) return false;
     final path = await ModelDownloadService.pathFor(entry);
@@ -87,29 +86,32 @@ class ModelManagerController extends GetxController {
     if (!await File(path).exists()) return false;
     loading.value = true;
     try {
-      await engine.load(path, chatTemplate: entry.chatTemplate);
+      await engine.load(
+        path,
+        contextSize: LlamaEngine.defaultContextSize,
+        chatTemplate: entry.chatTemplate,
+      );
       return true;
+    } on ReflectInferenceException {
+      rethrow;
+    } catch (e) {
+      throw ReflectInferenceException(ReflectFailure.loadFailed, e);
     } finally {
       loading.value = false;
     }
   }
 
-  /// The sheet closed: free the model's memory if it is not reopened soon.
-  void scheduleIdleUnload() {
-    _idleTimer?.cancel();
-    _idleTimer = Timer(idleUnload, () => unawaited(engine.unload()));
-  }
-
-  void cancelIdleUnload() {
-    _idleTimer?.cancel();
-    _idleTimer = null;
+  /// The sheet closed: stop and release the model right away, so nothing
+  /// keeps running (or warming the phone) in the background and its memory
+  /// is returned. It loads again on the next message.
+  Future<void> releaseModel() async {
+    loading.value = false;
+    await engine.stop();
+    await engine.unload();
   }
 
   /// Android memory pressure: drop the model now.
-  Future<void> onLowMemory() async {
-    cancelIdleUnload();
-    await engine.unload();
-  }
+  Future<void> onLowMemory() => releaseModel();
 
   Future<void> deleteModel(ReflectCatalogEntry entry) async {
     if (selectedId.value == entry.id) {
@@ -123,7 +125,6 @@ class ModelManagerController extends GetxController {
   @override
   void onClose() {
     downloads.statuses.removeListener(_syncStatuses);
-    _idleTimer?.cancel();
     unawaited(engine.unload());
     super.onClose();
   }

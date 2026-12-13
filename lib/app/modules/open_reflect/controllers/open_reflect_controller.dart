@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/models/reflect_chat.dart';
 import '../../../core/services/open_reflect/crisis_pre_check.dart';
+import '../../../core/services/open_reflect/inference_guard.dart';
 import '../../../core/services/open_reflect/llm_engine.dart';
 import '../../../core/services/open_reflect/prompt_builder.dart';
 import '../../../core/services/open_reflect/reflect_chat_repository.dart';
@@ -13,13 +14,21 @@ import '../../../core/services/open_reflect/reflect_pipeline.dart';
 /// Which screen the sheet shows.
 enum ReflectPage { chat, settings, models }
 
-/// State of one OpenReflect sheet: the active chat, sending, the temporary
+/// State of the OpenReflect sheet: the active chat, sending, the temporary
 /// chat and the crisis lock.
 class OpenReflectController extends GetxController {
   final ReflectChatRepository repository;
   final LlmEngine engine;
   final bool Function() defaultTemporary;
-  final bool compactPrompt;
+
+  /// ~1B models get the compact single-mode prompt. Read at send time so a
+  /// model change in the model manager applies to the next message.
+  final bool Function() useCompactPrompt;
+
+  /// Loads the selected model before the first reply. Returns false when no
+  /// usable model is downloaded; throws [ReflectInferenceException] when
+  /// loading fails. Null means the engine is ready (tests).
+  final Future<bool> Function()? prepareModel;
 
   /// Called after a persistent chat gains a turn (mood classifier hook).
   final void Function(ReflectChatSession session)? onPersistentTurn;
@@ -28,9 +37,12 @@ class OpenReflectController extends GetxController {
     required this.repository,
     required this.engine,
     required this.defaultTemporary,
-    this.compactPrompt = false,
+    this.useCompactPrompt = _never,
+    this.prepareModel,
     this.onPersistentTurn,
   });
+
+  static bool _never() => false;
 
   final TempChatStore _temp = TempChatStore();
 
@@ -43,23 +55,37 @@ class OpenReflectController extends GetxController {
 
   /// Track of the most recent crisis, for the Support Card copy.
   final Rx<CrisisTrack> lastCrisisTrack = CrisisTrack.none.obs;
-  final RxnString lastError = RxnString();
+
+  /// Why the last reply failed (shown inline with "Try again"), or null.
+  final Rxn<ReflectFailure> lastFailure = Rxn<ReflectFailure>();
+
+  /// True when a message was sent but no model is downloaded yet.
+  final RxBool needsModel = false.obs;
 
   /// Bumped to abandon an in-flight turn (new chat, sheet closed).
   int _turnId = 0;
+  bool _stopRequested = false;
   static const Uuid _uuid = Uuid();
 
   bool get crisisLocked => session.value?.crisisLocked ?? false;
 
-  /// Shown when the sheet opens.
+  /// The newest message is the user's and has no reply yet.
+  bool get canRetry {
+    final messages = session.value?.messages;
+    return !isGenerating.value &&
+        messages != null &&
+        messages.isNotEmpty &&
+        messages.last.role == ReflectRole.user &&
+        !crisisLocked;
+  }
+
   void startNewChat({bool? temporary}) {
     _cancelTurn();
     final temp = temporary ?? defaultTemporary();
     isTemporary.value = temp;
     _temp.clear();
     session.value = null;
-    streamingText.value = '';
-    lastError.value = null;
+    _clearTurnState();
     lastCrisisTrack.value = CrisisTrack.none;
     page.value = ReflectPage.chat;
     drawerOpen.value = false;
@@ -74,11 +100,16 @@ class OpenReflectController extends GetxController {
     _temp.clear();
     isTemporary.value = false;
     session.value = s;
-    streamingText.value = '';
-    lastError.value = null;
+    _clearTurnState();
     lastCrisisTrack.value = _lastTrackIn(s);
     page.value = ReflectPage.chat;
     drawerOpen.value = false;
+  }
+
+  void _clearTurnState() {
+    streamingText.value = '';
+    lastFailure.value = null;
+    needsModel.value = false;
   }
 
   /// Sends [text]. Returns once the turn has finished.
@@ -114,20 +145,46 @@ class OpenReflectController extends GetxController {
       return;
     }
 
+    await _respond(trimmed, mode);
+  }
+
+  /// Answers the newest user message again (after an error, or after a
+  /// model was downloaded).
+  Future<void> retry({ReflectMode mode = ReflectMode.text}) async {
+    if (!canRetry) return;
+    await _respond(session.value!.messages.last.text, mode);
+  }
+
+  Future<void> _respond(String userText, ReflectMode mode) async {
     isGenerating.value = true;
-    streamingText.value = '';
-    lastError.value = null;
-    final pipeline = ReflectPipeline(engine, compactPrompt: compactPrompt);
+    _clearTurnState();
+    _stopRequested = false;
     final turnId = ++_turnId;
     bool stillCurrent() => turnId == _turnId;
+    bool stopped() => _stopRequested || !stillCurrent();
 
     try {
-      // Events are handled strictly in order and each save finishes before
-      // the next event, so the turn is fully stored when send() returns.
+      // The crisis check needs no model: a crisis message must reach the
+      // Support Card even before any model is downloaded or loaded.
+      if (!OpenReflectCrisisPreCheck.evaluate(userText).triggered) {
+        final prepare = prepareModel;
+        if (prepare != null) {
+          final ready = await prepare();
+          if (stopped()) return;
+          if (!ready) {
+            needsModel.value = true;
+            return;
+          }
+        }
+      }
+
+      final history = session.value!.messages;
+      final pipeline = ReflectPipeline(engine, compactPrompt: useCompactPrompt());
       await for (final event in pipeline.run(
-        history: current.messages,
-        userText: trimmed,
+        history: history,
+        userText: userText,
         mode: mode,
+        isStopped: stopped,
       )) {
         if (!stillCurrent()) break;
         switch (event) {
@@ -136,39 +193,56 @@ class OpenReflectController extends GetxController {
           case ReflectModelCrisisEvent():
             await _appendSupportCard(session.value!, CrisisTrack.selfDirected);
           case ReflectPartialEvent(:final textSoFar):
-            streamingText.value = textSoFar;
+            streamingText.value = textSoFar.trimLeft();
           case ReflectReplyEvent(:final text):
-            final s = session.value!;
-            await _commit(s.copyWith(
-              updatedAt: DateTime.now(),
-              messages: <ReflectChatMessage>[
-                ...s.messages,
-                ReflectChatMessage(
-                  id: _uuid.v4(),
-                  role: ReflectRole.assistant,
-                  text: text,
-                  createdAt: DateTime.now(),
-                ),
-              ],
-            ));
+            await _appendReply(text);
           case ReflectErrorEvent(:final error):
-            lastError.value = error.toString();
+            lastFailure.value = _failureOf(error);
         }
       }
+    } on ReflectInferenceException catch (e) {
+      if (stillCurrent()) lastFailure.value = e.kind;
+    } catch (_) {
+      if (stillCurrent()) lastFailure.value = ReflectFailure.generationFailed;
     } finally {
       if (stillCurrent()) {
         isGenerating.value = false;
         streamingText.value = '';
         final s = session.value;
-        if (s != null && !isTemporary.value && !s.crisisLocked) {
+        if (s != null &&
+            !isTemporary.value &&
+            !s.crisisLocked &&
+            lastFailure.value == null &&
+            !needsModel.value &&
+            s.messages.isNotEmpty &&
+            s.messages.last.role == ReflectRole.assistant) {
           onPersistentTurn?.call(s);
         }
       }
     }
   }
 
+  static ReflectFailure _failureOf(Object error) =>
+      error is ReflectInferenceException ? error.kind : ReflectFailure.generationFailed;
+
+  Future<void> _appendReply(String text) async {
+    final s = session.value!;
+    await _commit(s.copyWith(
+      updatedAt: DateTime.now(),
+      messages: <ReflectChatMessage>[
+        ...s.messages,
+        ReflectChatMessage(
+          id: _uuid.v4(),
+          role: ReflectRole.assistant,
+          text: text,
+          createdAt: DateTime.now(),
+        ),
+      ],
+    ));
+  }
+
   /// The user tapped "I am safe right now…". The chat resumes; the
-  /// Get Support pill stays visible in the header.
+  /// Get support button stays visible in the header.
   Future<void> confirmSafe() async {
     final s = session.value;
     if (s == null || !s.crisisLocked) return;
@@ -179,8 +253,8 @@ class OpenReflectController extends GetxController {
   bool get hadCrisis =>
       session.value?.messages.any((m) => m.role == ReflectRole.support) ?? false;
 
-  /// "Get support" pill: shows the Support Card again (without calling the
-  /// model and without locking the chat).
+  /// "Get support": shows the Support Card again (without calling the model
+  /// and without locking the chat).
   Future<void> showSupportAgain() async {
     final s = session.value;
     if (s == null) return;
@@ -202,8 +276,11 @@ class OpenReflectController extends GetxController {
     ));
   }
 
+  /// Stop button: ends native generation now. Whatever was already shown is
+  /// kept as the reply; no second generation is started.
   Future<void> stopGenerating() async {
     if (!isGenerating.value) return;
+    _stopRequested = true;
     await engine.stop();
   }
 
@@ -258,9 +335,18 @@ class OpenReflectController extends GetxController {
     streamingText.value = '';
   }
 
-  /// The sheet closed: the temporary chat is wiped from memory.
+  /// The sheet is closing: stop any reply in progress right away (the chat
+  /// stays on screen while the sheet slides out).
+  void cancelForClose() {
+    _cancelTurn();
+    drawerOpen.value = false;
+  }
+
+  /// The sheet closed: any reply in progress is stopped, and the temporary
+  /// chat is wiped from memory.
   void onSheetClosed() {
     _cancelTurn();
+    drawerOpen.value = false;
     if (isTemporary.value) {
       _temp.clear();
       session.value = null;

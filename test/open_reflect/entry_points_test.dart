@@ -75,9 +75,28 @@ void main() {
       expect(r.$2, 0);
     });
 
-    testWidgets('holding opens OpenReflect and does not also tap', (tester) async {
-      final r = await run(tester, (f) => tester.longPress(f));
+    // OpenReflect opens once the ring has filled: the long-press delay, then
+    // the ring's own fill time. Frames are stepped like a real screen, since
+    // the ring only starts counting on the frame after the long press fires.
+    Future<void> holdFor(WidgetTester tester, Finder f, Duration total) async {
+      final g = await tester.startGesture(tester.getCenter(f));
+      const frame = Duration(milliseconds: 16);
+      for (var t = Duration.zero; t < total; t += frame) {
+        await tester.pump(frame);
+      }
+      await g.up();
+    }
+
+    testWidgets('holding until the ring fills opens OpenReflect and does not also tap',
+        (tester) async {
+      final r = await run(tester, (f) => holdFor(tester, f, const Duration(milliseconds: 1200)));
       expect(r.$2, 1);
+      expect(r.$1, 0);
+    });
+
+    testWidgets('letting go before the ring fills does not open OpenReflect', (tester) async {
+      final r = await run(tester, (f) => holdFor(tester, f, const Duration(milliseconds: 650)));
+      expect(r.$2, 0);
       expect(r.$1, 0);
     });
 

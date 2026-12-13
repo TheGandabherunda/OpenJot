@@ -10,6 +10,7 @@ import '../../../core/services/open_reflect/crisis_pre_check.dart';
 import '../../../core/services/open_reflect/helpline_directory.dart';
 import '../../../core/theme.dart';
 import '../../../utils/custom_toast.dart';
+import 'reflect_palette.dart';
 
 /// Calm, prominent card shown instead of a model reply when the crisis check
 /// fires. Numbers come only from the bundled offline directory, never from
@@ -53,12 +54,12 @@ class ReflectSupportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     final bodyStyle = TextStyle(
       fontFamily: AppConstants.font,
       fontSize: 15.sp,
       height: 1.45,
-      color: c.grey10,
+      color: c.textPrimary,
     );
     final contact = trustedContact == null ? null : CrisisDialer.telUriFor(trustedContact!);
 
@@ -69,16 +70,16 @@ class ReflectSupportCard extends StatelessWidget {
         margin: EdgeInsets.symmetric(vertical: 8.h),
         padding: EdgeInsets.all(18.w),
         decoration: BoxDecoration(
-          color: c.grey2,
+          color: c.raised,
           borderRadius: BorderRadius.circular(20.r),
-          border: Border.all(color: c.primary.withValues(alpha: 0.35), width: 1.2),
+          border: Border.all(color: c.accent.withValues(alpha: 0.35), width: 1.2),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
-                Icon(Icons.favorite_rounded, color: c.primary, size: 22.sp),
+                Icon(Icons.favorite_rounded, color: c.accent, size: 22.sp),
                 SizedBox(width: 10.w),
                 Expanded(
                   child: Text(
@@ -146,19 +147,19 @@ class ReflectSupportCard extends StatelessWidget {
             SizedBox(height: 10.h),
             Text(
               ReflectStrings.callingFeelsHard.tr,
-              style: bodyStyle.copyWith(fontSize: 13.5.sp, color: c.grey8),
+              style: bodyStyle.copyWith(fontSize: 13.5.sp, color: c.textSecondary),
             ),
             SizedBox(height: 6.h),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
                 onPressed: onChangeCountry,
-                icon: Icon(Icons.flag_rounded, size: 18.sp, color: c.grey8),
+                icon: Icon(Icons.flag_rounded, size: 18.sp, color: c.textSecondary),
                 label: Text(
                   helplines.country.isEmpty
                       ? ReflectStrings.changeCountry.tr
                       : '${helplines.country} · ${ReflectStrings.changeCountry.tr}',
-                  style: bodyStyle.copyWith(fontSize: 13.sp, color: c.grey8),
+                  style: bodyStyle.copyWith(fontSize: 13.sp, color: c.textSecondary),
                 ),
               ),
             ),
@@ -168,13 +169,13 @@ class ReflectSupportCard extends StatelessWidget {
                 onPressed: onConfirmSafe,
                 style: OutlinedButton.styleFrom(
                   minimumSize: Size.fromHeight(48.h),
-                  side: BorderSide(color: c.grey5),
+                  side: BorderSide(color: c.divider),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
                 ),
                 child: Text(
                   ReflectStrings.iAmSafe.tr,
                   textAlign: TextAlign.center,
-                  style: bodyStyle.copyWith(fontSize: 14.sp, color: c.grey9),
+                  style: bodyStyle.copyWith(fontSize: 14.sp, color: c.textPrimary),
                 ),
               ),
             ],
@@ -202,12 +203,12 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
-    final fg = emphasis ? c.onPrimary : c.grey10;
+    final c = ReflectPalette.of(context);
+    final fg = emphasis ? c.onAccent : c.textPrimary;
     return Padding(
       padding: EdgeInsets.only(bottom: 8.h),
       child: Material(
-        color: emphasis ? c.primary : c.grey3,
+        color: emphasis ? c.accent : c.control,
         borderRadius: BorderRadius.circular(14.r),
         child: InkWell(
           borderRadius: BorderRadius.circular(14.r),
@@ -261,13 +262,13 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: 8.h),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: c.grey8, size: 20.sp),
+          Icon(icon, color: c.textSecondary, size: 20.sp),
           SizedBox(width: 12.w),
           Expanded(
             child: Text(
@@ -276,7 +277,7 @@ class _InfoRow extends StatelessWidget {
                 fontFamily: AppConstants.font,
                 fontSize: 14.sp,
                 height: 1.4,
-                color: c.grey9,
+                color: c.textPrimary,
               ),
             ),
           ),

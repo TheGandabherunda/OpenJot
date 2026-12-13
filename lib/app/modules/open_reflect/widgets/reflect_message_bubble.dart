@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../../core/constants.dart';
 import '../../../core/open_reflect_strings.dart';
 import '../../../core/theme.dart';
+import 'reflect_palette.dart';
 
 /// One chat message. User messages sit on the right in the primary colour;
 /// replies sit on the left with a play button for read-aloud.
@@ -26,12 +27,12 @@ class ReflectMessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     final bubble = Container(
       constraints: BoxConstraints(maxWidth: 0.78.sw),
       padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
       decoration: BoxDecoration(
-        color: fromUser ? c.primary : c.grey2,
+        color: fromUser ? c.accent : c.raised,
         borderRadius: BorderRadiusDirectional.only(
           topStart: Radius.circular(18.r),
           topEnd: Radius.circular(18.r),
@@ -45,7 +46,7 @@ class ReflectMessageBubble extends StatelessWidget {
           fontFamily: AppConstants.font,
           fontSize: 15.sp,
           height: 1.45,
-          color: fromUser ? c.onPrimary : c.grey10,
+          color: fromUser ? c.onAccent : c.textPrimary,
         ),
       ),
     );
@@ -62,7 +63,7 @@ class ReflectMessageBubble extends StatelessWidget {
               tooltip: (isPlaying ? ReflectStrings.stopPlayback : ReflectStrings.playReply).tr,
               onPressed: onPlay,
               iconSize: 20.sp,
-              color: c.grey7,
+              color: c.textSecondary,
               constraints: BoxConstraints(minWidth: 44.w, minHeight: 44.w),
               icon: Icon(isPlaying ? Icons.stop_circle_outlined : Icons.volume_up_rounded),
             ),

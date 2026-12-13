@@ -30,7 +30,11 @@ class ReflectSettingsController extends GetxController {
 
   String? get effectiveRegion => regionOverride.value ?? detectedRegion.value;
 
-  CountryHelplines? get helplines => directory.value?.forCountry(effectiveRegion);
+  /// Never null: until the bundled directory has loaded (or if it cannot be
+  /// read) the offline fallback card with the emergency number is used, so
+  /// a crisis right after opening still gets a Support Card.
+  CountryHelplines get helplines =>
+      directory.value?.forCountry(effectiveRegion) ?? HelplineDirectory.offlineFallback;
 
   /// App language (or the phone language when it follows the system).
   Locale get _appLocale {
@@ -70,8 +74,16 @@ class ReflectSettingsController extends GetxController {
   }
 
   Future<void> _loadRegion() async {
-    directory.value = await HelplineDirectory.load();
-    detectedRegion.value = await RegionService.detect();
+    try {
+      final loaded = await HelplineDirectory.load();
+      if (!isClosed) directory.value = loaded;
+    } catch (_) {
+      // Keep the offline fallback; the Support Card still works.
+    }
+    try {
+      final region = await RegionService.detect();
+      if (!isClosed) detectedRegion.value = region;
+    } catch (_) {}
   }
 
   Future<void> setMoodOrganization(bool v) async {

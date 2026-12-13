@@ -248,7 +248,7 @@ void main() {
       engine = _ThrowingEngine();
       c = make();
       await c.send('hello');
-      expect(c.lastError.value, isNotNull);
+      expect(c.lastFailure.value, isNotNull);
       expect(c.isGenerating.value, isFalse);
       expect(repo.store.values.single.messages.single.role, ReflectRole.user);
     });

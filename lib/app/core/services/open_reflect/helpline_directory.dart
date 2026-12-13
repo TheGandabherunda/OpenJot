@@ -124,6 +124,19 @@ class HelplineDirectory {
     );
   }
 
+  /// Shown when the bundled directory has not loaded yet (the first moments
+  /// after opening) or could not be read, so a Support Card is never empty.
+  /// 112 is the international mobile emergency number that phones route
+  /// even without a SIM.
+  static const CountryHelplines offlineFallback = CountryHelplines(
+    isoCode: '',
+    country: '',
+    emergency: HelplineNumber(name: 'Emergency', display: '112', tel: '112'),
+    helplines: <HelplineNumber>[],
+    isFallback: true,
+    fallbackUrl: findAHelplineUrl,
+  );
+
   /// Offline "nearest government mental health centre" search. Opens the
   /// user's maps app; it needs internet to show results.
   static Uri mentalHealthCentreMapUri() => Uri.parse(

@@ -61,6 +61,20 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
     return prompt;
   }
 
+  /// Characters of conversation sent with each request. With the ~600-token
+  /// system prompt and a 180-token reply this keeps the whole request well
+  /// inside the 2048-token context, even for Indic scripts (which use more
+  /// tokens per character). Older turns are dropped first.
+  static const int maxHistoryChars = 2400;
+
+  /// A single very long message is cut to this many characters (its end is
+  /// kept, which is usually where the question is).
+  static const int maxMessageChars = 1500;
+
+  static String _clip(String text) => text.length <= maxMessageChars
+      ? text
+      : '…${text.substring(text.length - maxMessageChars)}';
+
   static List<ReflectPromptMessage> build(
     List<ReflectChatMessage> history,
     ReflectMode mode, {
@@ -69,9 +83,24 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
     final turns = history
         .where((m) => m.role != ReflectRole.support && m.text.trim().isNotEmpty)
         .toList();
-    final window = turns.length > maxHistoryTurns * 2
+    final recent = turns.length > maxHistoryTurns * 2
         ? turns.sublist(turns.length - maxHistoryTurns * 2)
         : turns;
+
+    // Walk back from the newest message, which is always kept.
+    final window = <ReflectChatMessage>[];
+    var used = 0;
+    for (final m in recent.reversed) {
+      final length = _clip(m.text).length;
+      if (window.isNotEmpty && used + length > maxHistoryChars) break;
+      window.insert(0, m);
+      used += length;
+    }
+    // A conversation sent to the model starts with a user turn.
+    while (window.length > 1 && window.first.role != ReflectRole.user) {
+      window.removeAt(0);
+    }
+
     return <ReflectPromptMessage>[
       ReflectPromptMessage(
         'system',
@@ -80,7 +109,7 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
       for (final m in window)
         ReflectPromptMessage(
           m.role == ReflectRole.user ? 'user' : 'assistant',
-          m.text,
+          _clip(m.text),
         ),
     ];
   }

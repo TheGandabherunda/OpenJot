@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:llama_flutter_android/llama_flutter_android.dart';
 
+import 'inference_guard.dart';
 import 'llm_engine.dart';
 import 'prompt_builder.dart';
 
@@ -10,9 +11,26 @@ import 'prompt_builder.dart';
 /// runs on the plugin's native thread; tokens arrive as a stream, so the UI
 /// thread is never blocked.
 class LlamaEngine implements LlmEngine {
+  /// Never more than 4 threads: using every core (including the big ones)
+  /// is what makes phones heat up and the UI stutter.
+  static const int maxThreads = 4;
+  static const int defaultContextSize = 2048;
+  static const Duration loadTimeout = Duration(seconds: 120);
+
+  static int threadsFor(int cores) => cores.clamp(1, maxThreads);
+
+  final ReflectTokenGuard guard;
+
+  LlamaEngine({this.guard = const ReflectTokenGuard()});
+
   LlamaController? _controller;
   String? _modelPath;
   String? _template;
+  Future<void>? _loading;
+
+  /// Generations run one at a time (the reply and the mood classifier must
+  /// never overlap on the native side).
+  Future<void> _queue = Future<void>.value();
 
   @override
   bool get isLoaded => _controller != null && _modelPath != null;
@@ -23,19 +41,46 @@ class LlamaEngine implements LlmEngine {
   @override
   Future<void> load(
     String modelPath, {
-    int contextSize = 2048,
+    int contextSize = defaultContextSize,
     String? chatTemplate,
   }) async {
-    if (_modelPath == modelPath && _controller != null) return;
+    if (_modelPath == modelPath && _controller != null) {
+      _template = chatTemplate;
+      return;
+    }
+    final inFlight = _loading;
+    if (inFlight != null) {
+      try {
+        await inFlight;
+      } catch (_) {}
+      if (_modelPath == modelPath && _controller != null) return;
+    }
+    final task = _load(modelPath, contextSize, chatTemplate);
+    _loading = task;
+    try {
+      await task;
+    } finally {
+      if (identical(_loading, task)) _loading = null;
+    }
+  }
+
+  Future<void> _load(String modelPath, int contextSize, String? chatTemplate) async {
     await unload();
     final controller = LlamaController();
-    // Leave cores for the UI and the OS on low-end phones.
-    final threads = (Platform.numberOfProcessors - 2).clamp(2, 6);
-    await controller.loadModel(
-      modelPath: modelPath,
-      threads: threads,
-      contextSize: contextSize,
-    );
+    try {
+      await controller
+          .loadModel(
+            modelPath: modelPath,
+            threads: threadsFor(Platform.numberOfProcessors),
+            contextSize: contextSize,
+          )
+          .timeout(loadTimeout);
+    } catch (e) {
+      try {
+        await controller.dispose();
+      } catch (_) {}
+      throw ReflectInferenceException(ReflectFailure.loadFailed, e);
+    }
     _controller = controller;
     _modelPath = modelPath;
     _template = chatTemplate;
@@ -45,33 +90,61 @@ class LlamaEngine implements LlmEngine {
   Stream<String> generate(
     List<ReflectPromptMessage> messages,
     ReflectGenerationConfig config,
-  ) {
+  ) async* {
     final controller = _controller;
     if (controller == null) {
-      return Stream<String>.error(StateError('Model is not loaded'));
+      throw const ReflectInferenceException(
+          ReflectFailure.loadFailed, 'Model is not loaded');
     }
-    final isChatMl = _template == 'chatml';
-    final raw = controller.generateChat(
-      messages: <ChatMessage>[
-        for (final m in applyNoThink(messages, _template))
-          ChatMessage(role: m.role, content: m.content),
-      ],
-      template: _template,
-      temperature: config.temperature,
-      topP: config.topP,
-      repeatPenalty: config.repeatPenalty,
-      maxTokens: config.maxTokens,
-    );
-    // Belt and braces: even with thinking off, Qwen3 sometimes emits empty
-    // or stray think tags; never show or speak them.
-    return isChatMl ? stripThinking(raw) : raw;
+    final previous = _queue;
+    final done = Completer<void>();
+    _queue = done.future;
+    try {
+      await previous;
+      await _waitUntilIdle(controller);
+      // Every turn sends the whole recent conversation, so whatever is left
+      // in the model's memory from the last turn must go: otherwise the
+      // history is fed twice and the context fills up turn after turn.
+      try {
+        await controller.clearContext();
+      } catch (_) {}
+
+      final prompt = ReflectChatFormat.build(
+        applyNoThink(messages, _template),
+        _template,
+      );
+      final Stream<String> raw;
+      try {
+        raw = controller.generate(
+          prompt: prompt,
+          maxTokens: config.maxTokens,
+          temperature: config.temperature,
+          topP: config.topP,
+          repeatPenalty: config.repeatPenalty,
+        );
+      } catch (e) {
+        throw ReflectInferenceException(ReflectFailure.generationFailed, e);
+      }
+      final guarded = guard.apply(raw, stopNative: controller.stop);
+      yield* _template == 'chatml' ? stripThinking(guarded) : guarded;
+    } finally {
+      done.complete();
+    }
   }
 
-  /// Turns Qwen3's thinking mode off so it never spends the phone's token
-  /// budget on hidden reasoning. Qwen3 honours the `/no_think` switch in the
-  /// most recent user turn (and in the system prompt), so it is added to both.
-  /// Only the prompt sent to the model changes; stored chat text is untouched.
-  /// Other chat templates are returned unchanged.
+  /// After a stop, the plugin reports the end of the previous generation a
+  /// moment later; starting the next one before that is refused.
+  static Future<void> _waitUntilIdle(LlamaController controller) async {
+    for (var i = 0; controller.isGenerating && i < 30; i++) {
+      if (i == 10) await controller.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// Qwen3 also honours `/no_think` in the latest user turn and the system
+  /// prompt; added on top of the empty think block in the prompt. Only the
+  /// prompt sent to the model changes; stored chat text is untouched. Other
+  /// chat templates are returned unchanged.
   static List<ReflectPromptMessage> applyNoThink(
     List<ReflectPromptMessage> messages,
     String? template,
@@ -87,10 +160,8 @@ class LlamaEngine implements LlmEngine {
     ];
   }
 
-  /// Drops any `<think>…</think>` block (and the blank lines after it) from a
-  /// token stream, even when the tags are split across tokens. A stray
-  /// closing `</think>` with no opening tag (Qwen3 with thinking disabled
-  /// often starts its reply with one) is removed too.
+  /// Backstop only: drops any `<think>…</think>` block and stray closing
+  /// tags if the model emits one despite the prefilled empty block.
   static Stream<String> stripThinking(Stream<String> tokens) =>
       _stripStrayClose(_stripThinkBlocks(tokens));
 
@@ -123,7 +194,6 @@ class LlamaEngine implements LlmEngine {
         if (inThink) {
           final end = buffer.indexOf('</think>');
           if (end < 0) {
-            // Keep only a tail long enough to hold a split closing tag.
             if (buffer.length > 8) buffer = buffer.substring(buffer.length - 8);
             break;
           }
@@ -142,7 +212,6 @@ class LlamaEngine implements LlmEngine {
           inThink = true;
           continue;
         }
-        // Hold back a possible partial "<think" at the end.
         final hold = _partialTagSuffix(buffer, '<think>');
         final emit = buffer.substring(0, buffer.length - hold);
         buffer = buffer.substring(buffer.length - hold);
@@ -171,20 +240,50 @@ class LlamaEngine implements LlmEngine {
 
   @override
   Future<void> stop() async {
-    await _controller?.stop();
+    final controller = _controller;
+    if (controller == null) return;
+    try {
+      await controller.stop();
+    } catch (_) {}
   }
 
+  Future<void>? _unloading;
+
+  /// Safe to call repeatedly: callers share one unload, and a load that
+  /// starts meanwhile waits for it (the native side holds one model at a
+  /// time, so loading while the old one is still being freed must not
+  /// happen).
   @override
-  Future<void> unload() async {
+  Future<void> unload() {
+    final running = _unloading;
+    if (running != null) return running;
+    final task = _unload();
+    _unloading = task;
+    return task.whenComplete(() {
+      if (identical(_unloading, task)) _unloading = null;
+    });
+  }
+
+  Future<void> _unload() async {
+    // A load still in progress would otherwise finish after this and leave
+    // the model in memory with the sheet already closed.
+    final inFlight = _loading;
+    if (inFlight != null) {
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
     final controller = _controller;
     _controller = null;
     _modelPath = null;
     _template = null;
-    if (controller != null) {
-      try {
-        await controller.stop();
-      } catch (_) {}
+    if (controller == null) return;
+    try {
+      await controller.stop();
+    } catch (_) {}
+    try {
+      // Waits (bounded) for the native loop to exit before freeing memory.
       await controller.dispose();
-    }
+    } catch (_) {}
   }
 }

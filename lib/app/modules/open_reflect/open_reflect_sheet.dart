@@ -10,6 +10,7 @@ import '../../core/open_reflect_strings.dart';
 import '../../core/services/hive_service.dart';
 import '../../core/services/open_reflect/crisis_pre_check.dart';
 import '../../core/services/open_reflect/helpline_directory.dart';
+import '../../core/services/open_reflect/inference_guard.dart';
 import '../../core/services/open_reflect/speech_service.dart';
 import '../../core/services/open_reflect/tts_service.dart';
 import '../../core/theme.dart';
@@ -28,18 +29,19 @@ import 'widgets/reflect_breathing_orb.dart';
 import 'widgets/reflect_input_bar.dart';
 import 'widgets/reflect_message_bubble.dart';
 import 'widgets/reflect_support_card.dart';
+import 'widgets/reflect_palette.dart';
 
 /// Opens OpenReflect from the Home "+" long-press: ~90% height, scroll
 /// controlled, with a gentle spring-like curve.
 Future<void> showOpenReflectSheet(BuildContext context) async {
   OpenReflectBinding.ensure();
   Get.find<OpenReflectController>().startNewChat();
-  final c = AppTheme.colorsOf(context);
+  final c = ReflectPalette.of(context);
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: c.grey1,
+    backgroundColor: c.background,
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
     ),
@@ -166,9 +168,14 @@ class _OpenReflectSheetState extends State<OpenReflectSheet> {
     try {
       return await models.ensureLoaded();
     } catch (_) {
-      CustomToast.showToast(ReflectStrings.replyFailed.tr);
+      CustomToast.showToast(ReflectStrings.modelLoadFailed.tr);
       return false;
     }
+  }
+
+  Future<void> _retry() async {
+    if (!await _ensureModel()) return;
+    await chat.retry();
   }
 
   Future<void> _send(String text) async {
@@ -222,7 +229,7 @@ class _OpenReflectSheetState extends State<OpenReflectSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     return Obx(() {
       final page = chat.page.value;
       final drawerOpen = chat.drawerOpen.value;
@@ -268,29 +275,43 @@ class _OpenReflectSheetState extends State<OpenReflectSheet> {
               duration: const Duration(milliseconds: 200),
               child: GestureDetector(
                 onTap: () => chat.drawerOpen.value = false,
-                child: Container(color: Colors.black.withValues(alpha: 0.32)),
+                child: ColoredBox(
+                  color: c.scrim,
+                  child: const SizedBox.expand(),
+                ),
               ),
             ),
           ),
-          AnimatedPositionedDirectional(
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-            top: 0,
-            bottom: 0,
-            start: drawerOpen ? 0 : -0.82.sw,
-            width: 0.82.sw,
-            child: ReflectHistoryDrawer(
-              history: history,
-              activeChatId: chat.session.value?.id,
-              onOpen: chat.openChat,
-              onSettings: () {
-                chat.drawerOpen.value = false;
-                chat.page.value = ReflectPage.settings;
-              },
-            ),
+          // Sized to the sheet, not the screen: on tablets and in landscape
+          // the sheet is narrower than the display.
+          LayoutBuilder(
+            builder: (context, box) {
+              final width = (box.maxWidth * 0.82).clamp(0.0, 360.0);
+              return Stack(
+                children: [
+                  AnimatedPositionedDirectional(
+                    duration: const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    top: 0,
+                    bottom: 0,
+                    start: drawerOpen ? 0 : -width,
+                    width: width,
+                    child: ReflectHistoryDrawer(
+                      history: history,
+                      activeChatId: chat.session.value?.id,
+                      onOpen: chat.openChat,
+                      onSettings: () {
+                        chat.drawerOpen.value = false;
+                        chat.page.value = ReflectPage.settings;
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
           if (voice.active.value)
-            Positioned.fill(child: _VoiceOverlay(voice: voice, color: c.primary)),
+            Positioned.fill(child: _VoiceOverlay(voice: voice, color: c.accent)),
         ],
       );
     });
@@ -306,7 +327,7 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     final box = BoxConstraints(minWidth: 44.w, minHeight: 44.w);
     return Obx(() {
       final temp = chat.isTemporary.value;
@@ -317,7 +338,7 @@ class _Header extends StatelessWidget {
         ReflectPage.models => ReflectStrings.modelsAndVoices.tr,
       };
       return Container(
-        color: temp ? c.grey2 : Colors.transparent,
+        color: temp ? c.raised : null,
         padding: EdgeInsets.fromLTRB(6.w, 8.h, 6.w, 4.h),
         child: Column(
           children: [
@@ -325,7 +346,7 @@ class _Header extends StatelessWidget {
               width: 36.w,
               height: 4.h,
               margin: EdgeInsets.only(bottom: 6.h),
-              decoration: BoxDecoration(color: c.grey5, borderRadius: BorderRadius.circular(2.r)),
+              decoration: BoxDecoration(color: c.divider, borderRadius: BorderRadius.circular(2.r)),
             ),
             Row(
               children: [
@@ -334,14 +355,14 @@ class _Header extends StatelessWidget {
                     tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                     constraints: box,
                     onPressed: onBack,
-                    icon: Icon(Icons.arrow_back_rounded, color: c.grey9),
+                    icon: Icon(Icons.arrow_back_rounded, color: c.textPrimary),
                   )
                 else
                   IconButton(
                     tooltip: ReflectStrings.chatHistory.tr,
                     constraints: box,
                     onPressed: () => chat.drawerOpen.toggle(),
-                    icon: Icon(Icons.menu_rounded, color: c.grey9),
+                    icon: Icon(Icons.menu_rounded, color: c.textPrimary),
                   ),
                 Expanded(
                   child: Column(
@@ -354,22 +375,26 @@ class _Header extends StatelessWidget {
                           fontFamily: AppConstants.font,
                           fontSize: 17.sp,
                           fontWeight: FontWeight.w600,
-                          color: c.grey10,
+                          color: c.textPrimary,
                         ),
                       ),
                       if (page == ReflectPage.chat && temp)
                         Text(
                           ReflectStrings.temporaryChatBadge.tr,
-                          style: TextStyle(fontFamily: AppConstants.font, fontSize: 12.sp, color: c.grey7),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontFamily: AppConstants.font, fontSize: 12.sp, color: c.textSecondary),
                         ),
                     ],
                   ),
                 ),
                 if (page == ReflectPage.chat) ...[
                   if (chat.hadCrisis && !chat.crisisLocked)
-                    TextButton(
+                    IconButton(
+                      tooltip: ReflectStrings.getSupport.tr,
+                      constraints: box,
                       onPressed: () => unawaited(chat.showSupportAgain()),
-                      child: Text(ReflectStrings.getSupport.tr, style: TextStyle(color: c.primary)),
+                      icon: Icon(Icons.favorite_rounded, color: c.accent),
                     ),
                   IconButton(
                     tooltip: ReflectStrings.autoSpeak.tr,
@@ -377,7 +402,7 @@ class _Header extends StatelessWidget {
                     onPressed: () => settings.setAutoSpeak(!settings.autoSpeak.value),
                     icon: Icon(
                       settings.autoSpeak.value ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-                      color: settings.autoSpeak.value ? c.primary : c.grey8,
+                      color: settings.autoSpeak.value ? c.accent : c.textSecondary,
                     ),
                   ),
                   IconButton(
@@ -386,14 +411,14 @@ class _Header extends StatelessWidget {
                     onPressed: chat.toggleTemporary,
                     icon: Icon(
                       temp ? Icons.timer_rounded : Icons.timer_outlined,
-                      color: temp ? c.primary : c.grey8,
+                      color: temp ? c.accent : c.textSecondary,
                     ),
                   ),
                   IconButton(
                     tooltip: ReflectStrings.newChat.tr,
                     constraints: box,
                     onPressed: () => chat.startNewChat(temporary: false),
-                    icon: Icon(Icons.add_rounded, color: c.grey9),
+                    icon: Icon(Icons.add_rounded, color: c.textPrimary),
                   ),
                 ],
               ],
@@ -411,11 +436,11 @@ class _ChatBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     final chat = state.chat;
     final settings = state.settings;
     final models = state.models;
-    final textStyle = TextStyle(fontFamily: AppConstants.font, color: c.grey10);
+    final textStyle = TextStyle(fontFamily: AppConstants.font, color: c.textPrimary);
 
     return Column(
       children: [
@@ -470,14 +495,17 @@ class _ChatBody extends StatelessWidget {
                       ? Padding(
                           padding: EdgeInsets.symmetric(vertical: 8.h),
                           child: Text(ReflectStrings.thinking.tr,
-                              style: textStyle.copyWith(fontSize: 13.sp, color: c.grey7)),
+                              style: textStyle.copyWith(fontSize: 13.sp, color: c.textSecondary)),
                         )
                       : ReflectMessageBubble(text: streaming, fromUser: false),
-                if (chat.lastError.value != null)
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8.h),
-                    child: Text(ReflectStrings.replyFailed.tr,
-                        style: textStyle.copyWith(fontSize: 13.sp, color: c.error)),
+                if (chat.lastFailure.value case final failure?)
+                  _FailureNotice(
+                    message: switch (failure) {
+                      ReflectFailure.loadFailed => ReflectStrings.modelLoadFailed,
+                      ReflectFailure.timedOut => ReflectStrings.replyTimedOut,
+                      ReflectFailure.generationFailed => ReflectStrings.replyFailed,
+                    }.tr,
+                    onRetry: chat.canRetry ? () => unawaited(state._retry()) : null,
                   ),
               ],
             );
@@ -487,7 +515,7 @@ class _ChatBody extends StatelessWidget {
             ? Padding(
                 padding: EdgeInsets.only(bottom: 6.h),
                 child: Text(ReflectStrings.modelLoading.tr,
-                    style: textStyle.copyWith(fontSize: 12.5.sp, color: c.grey7)),
+                    style: textStyle.copyWith(fontSize: 12.5.sp, color: c.textSecondary)),
               )
             : const SizedBox.shrink()),
         Padding(
@@ -507,10 +535,44 @@ class _ChatBody extends StatelessWidget {
           child: Text(
             ReflectStrings.aiDisclosure.tr,
             textAlign: TextAlign.center,
-            style: textStyle.copyWith(fontSize: 11.5.sp, color: c.grey6),
+            style: textStyle.copyWith(fontSize: 11.5.sp, color: c.textSecondary),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _FailureNotice extends StatelessWidget {
+  final String message;
+  final VoidCallback? onRetry;
+  const _FailureNotice({required this.message, this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ReflectPalette.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 8.h),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8.w,
+        runSpacing: 4.h,
+        children: [
+          Text(
+            message,
+            style: TextStyle(fontFamily: AppConstants.font, fontSize: 13.sp, color: c.error),
+          ),
+          if (onRetry != null)
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: Icon(Icons.refresh_rounded, size: 18.sp, color: c.accent),
+              label: Text(
+                ReflectStrings.tryAgain.tr,
+                style: TextStyle(fontFamily: AppConstants.font, fontSize: 13.sp, color: c.accent),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -524,15 +586,15 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
-    final style = TextStyle(fontFamily: AppConstants.font, color: c.grey10);
+    final c = ReflectPalette.of(context);
+    final style = TextStyle(fontFamily: AppConstants.font, color: c.textPrimary);
     return Center(
       child: SingleChildScrollView(
         padding: EdgeInsets.all(28.w),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ReflectBreathingOrb(color: c.primary, size: 96.w),
+            ReflectBreathingOrb(color: c.accent, size: 96.w),
             SizedBox(height: 20.h),
             Text(
               (needsModel ? ReflectStrings.noModelTitle : ReflectStrings.newChatGreeting).tr,
@@ -548,15 +610,15 @@ class _EmptyState extends StatelessWidget {
                           : ReflectStrings.newChatHint)
                   .tr,
               textAlign: TextAlign.center,
-              style: style.copyWith(fontSize: 14.sp, color: c.grey7, height: 1.4),
+              style: style.copyWith(fontSize: 14.sp, color: c.textSecondary, height: 1.4),
             ),
             if (needsModel) ...[
               SizedBox(height: 16.h),
               FilledButton(
                 onPressed: onOpenModels,
                 style: FilledButton.styleFrom(
-                  backgroundColor: c.primary,
-                  foregroundColor: c.onPrimary,
+                  backgroundColor: c.accent,
+                  foregroundColor: c.onAccent,
                   minimumSize: Size(160.w, 48.h),
                 ),
                 child: Text(ReflectStrings.openModelManager.tr),
@@ -576,9 +638,9 @@ class _VoiceOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
     return Material(
-      color: c.grey1.withValues(alpha: 0.97),
+      color: c.background.withValues(alpha: 0.97),
       child: InkWell(
         onTap: () => unawaited(voice.stop()),
         child: SafeArea(
@@ -600,7 +662,7 @@ class _VoiceOverlay extends StatelessWidget {
                 ),
                 SizedBox(height: 28.h),
                 Text(label.tr,
-                    style: TextStyle(fontFamily: AppConstants.font, fontSize: 18.sp, color: c.grey10)),
+                    style: TextStyle(fontFamily: AppConstants.font, fontSize: 18.sp, color: c.textPrimary)),
                 SizedBox(height: 12.h),
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 32.w),
@@ -609,12 +671,12 @@ class _VoiceOverlay extends StatelessWidget {
                     textAlign: TextAlign.center,
                     maxLines: 4,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontFamily: AppConstants.font, fontSize: 15.sp, color: c.grey7),
+                    style: TextStyle(fontFamily: AppConstants.font, fontSize: 15.sp, color: c.textSecondary),
                   ),
                 ),
                 SizedBox(height: 40.h),
                 Text(ReflectStrings.tapToEndVoice.tr,
-                    style: TextStyle(fontFamily: AppConstants.font, fontSize: 13.sp, color: c.grey6)),
+                    style: TextStyle(fontFamily: AppConstants.font, fontSize: 13.sp, color: c.textSecondary)),
               ],
             );
           }),

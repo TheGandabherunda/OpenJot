@@ -8,6 +8,7 @@ import '../../../core/open_reflect_strings.dart';
 import '../../../core/theme.dart';
 import '../../../core/widgets/app_alert_dialog.dart';
 import '../controllers/chat_history_controller.dart';
+import '../widgets/reflect_palette.dart';
 
 /// In-sheet history: search, grouping (mood or recency) and delete.
 class ReflectHistoryDrawer extends StatelessWidget {
@@ -46,10 +47,10 @@ class ReflectHistoryDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
-    final textStyle = TextStyle(fontFamily: AppConstants.font, color: c.grey10);
+    final c = ReflectPalette.of(context);
+    final textStyle = TextStyle(fontFamily: AppConstants.font, color: c.textPrimary);
     return Material(
-      color: c.grey1,
+      color: c.background,
       child: SafeArea(
         top: false,
         child: Column(
@@ -62,11 +63,11 @@ class ReflectHistoryDrawer extends StatelessWidget {
                 style: textStyle.copyWith(fontSize: 15.sp),
                 decoration: InputDecoration(
                   isDense: true,
-                  prefixIcon: Icon(Icons.search_rounded, color: c.grey7),
+                  prefixIcon: Icon(Icons.search_rounded, color: c.textSecondary),
                   hintText: ReflectStrings.searchChats.tr,
-                  hintStyle: textStyle.copyWith(fontSize: 15.sp, color: c.grey6),
+                  hintStyle: textStyle.copyWith(fontSize: 15.sp, color: c.textSecondary),
                   filled: true,
-                  fillColor: c.grey2,
+                  fillColor: c.raised,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14.r),
                     borderSide: BorderSide.none,
@@ -88,7 +89,7 @@ class ReflectHistoryDrawer extends StatelessWidget {
                                 : ReflectStrings.noChatsMatch)
                             .tr,
                         textAlign: TextAlign.center,
-                        style: textStyle.copyWith(fontSize: 14.sp, color: c.grey7),
+                        style: textStyle.copyWith(fontSize: 14.sp, color: c.textSecondary),
                       ),
                     ),
                   );
@@ -105,14 +106,14 @@ class ReflectHistoryDrawer extends StatelessWidget {
                             fontSize: 12.sp,
                             fontWeight: FontWeight.w600,
                             letterSpacing: 0.5,
-                            color: c.grey7,
+                            color: c.textSecondary,
                           ),
                         ),
                       ),
                       for (final chat in g.chats)
                         ListTile(
                           selected: chat.id == activeChatId,
-                          selectedTileColor: c.grey2,
+                          selectedTileColor: c.raised,
                           contentPadding: EdgeInsetsDirectional.only(start: 20.w, end: 4.w),
                           title: Text(
                             chat.title,
@@ -124,13 +125,13 @@ class ReflectHistoryDrawer extends StatelessWidget {
                               ? null
                               : Text(
                                   chat.moodTag!.tr,
-                                  style: textStyle.copyWith(fontSize: 12.5.sp, color: c.grey7),
+                                  style: textStyle.copyWith(fontSize: 12.5.sp, color: c.textSecondary),
                                 ),
                           onTap: () => onOpen(chat.id),
                           trailing: IconButton(
                             tooltip: AppConstants.delete.tr,
                             constraints: BoxConstraints(minWidth: 44.w, minHeight: 44.w),
-                            icon: Icon(Icons.delete_outline_rounded, color: c.grey7),
+                            icon: Icon(Icons.delete_outline_rounded, color: c.textSecondary),
                             onPressed: () => _confirmDelete(context, chat),
                           ),
                         ),
@@ -139,9 +140,9 @@ class ReflectHistoryDrawer extends StatelessWidget {
                 );
               }),
             ),
-            Divider(height: 1, color: c.grey3),
+            Divider(height: 1, color: c.control),
             ListTile(
-              leading: Icon(Icons.tune_rounded, color: c.grey8),
+              leading: Icon(Icons.tune_rounded, color: c.textSecondary),
               title: Text(
                 ReflectStrings.reflectSettings.tr,
                 style: textStyle.copyWith(fontSize: 15.sp),

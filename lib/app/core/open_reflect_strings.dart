@@ -44,6 +44,10 @@ class ReflectStrings {
   static const String openModelManager = 'Choose a model';
   static const String modelLoading = 'Loading the model…';
   static const String replyFailed = 'Something went wrong. Please try again.';
+  static const String modelLoadFailed =
+      "Couldn't load the model. Close other apps or choose a smaller model.";
+  static const String replyTimedOut =
+      'This is taking too long. Try again, or choose a smaller model.';
   static const String tryAgain = 'Try again';
 
   // Support card
@@ -196,6 +200,8 @@ class ReflectStrings {
     openModelManager,
     modelLoading,
     replyFailed,
+    modelLoadFailed,
+    replyTimedOut,
     tryAgain,
     supportTitle,
     supportSelfText,

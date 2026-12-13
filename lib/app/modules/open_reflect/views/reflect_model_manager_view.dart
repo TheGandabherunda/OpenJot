@@ -15,6 +15,7 @@ import '../../../core/widgets/app_alert_dialog.dart';
 import '../../../utils/custom_toast.dart';
 import '../../settings/widgets/grouped_settings_components.dart';
 import '../controllers/model_manager_controller.dart';
+import '../widgets/reflect_palette.dart';
 
 String formatReflectBytes(int bytes) {
   const gb = 1024 * 1024 * 1024;
@@ -66,7 +67,7 @@ class ReflectModelManagerView extends StatelessWidget {
       isPitchBlack: hive.pitchBlack,
       usePurpleTint: hive.purpleTint,
     );
-    final c = AppTheme.colorsOf(context);
+    final c = ReflectPalette.of(context);
 
     return Obx(() {
       final ram = models.totalRamMb.value;
@@ -119,7 +120,7 @@ class ReflectModelManagerView extends StatelessWidget {
           SizedBox(height: 12.h),
           Text(
             ReflectStrings.privacyBody.tr,
-            style: TextStyle(fontFamily: AppConstants.font, fontSize: 12.5.sp, color: c.grey7, height: 1.4),
+            style: TextStyle(fontFamily: AppConstants.font, fontSize: 12.5.sp, color: c.textSecondary, height: 1.4),
           ),
         ],
       );
@@ -156,16 +157,16 @@ class _ModelTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = AppTheme.colorsOf(context);
-    final base = TextStyle(fontFamily: AppConstants.font, color: c.grey10);
+    final c = ReflectPalette.of(context);
+    final base = TextStyle(fontFamily: AppConstants.font, color: c.textPrimary);
     final s = status.state;
     final busy = s == ReflectDownloadState.downloading ||
         s == ReflectDownloadState.paused ||
         s == ReflectDownloadState.verifying;
 
     final chips = <Widget>[
-      if (recommended) _Chip(ReflectStrings.recommended.tr, c.primary, c.onPrimary),
-      if (inUse) _Chip(ReflectStrings.inUse.tr, c.grey4, c.grey10),
+      if (recommended) _Chip(ReflectStrings.recommended.tr, c.accent, c.onAccent),
+      if (inUse) _Chip(ReflectStrings.inUse.tr, c.divider, c.textPrimary),
     ];
 
     final actions = <Widget>[
@@ -193,7 +194,7 @@ class _ModelTile extends StatelessWidget {
         IconButton(
           tooltip: AppConstants.delete.tr,
           onPressed: onDelete,
-          icon: Icon(Icons.delete_outline_rounded, color: c.grey7),
+          icon: Icon(Icons.delete_outline_rounded, color: c.textSecondary),
         ),
     ];
 
@@ -218,10 +219,10 @@ class _ModelTile extends StatelessWidget {
             ],
           ),
           SizedBox(height: 2.h),
-          Text(detail, style: base.copyWith(fontSize: 12.5.sp, color: c.grey7)),
+          Text(detail, style: base.copyWith(fontSize: 12.5.sp, color: c.textSecondary)),
           if (tooBig)
             Text(ReflectStrings.notRecommendedLowRam.tr,
-                style: base.copyWith(fontSize: 12.5.sp, color: c.grey7)),
+                style: base.copyWith(fontSize: 12.5.sp, color: c.textSecondary)),
           if (status.errorKey != null)
             Text(status.errorKey!.tr, style: base.copyWith(fontSize: 12.5.sp, color: c.error)),
           if (busy) ...[
@@ -230,8 +231,8 @@ class _ModelTile extends StatelessWidget {
               value: s == ReflectDownloadState.verifying ? null : status.progress,
               minHeight: 4,
               borderRadius: BorderRadius.circular(4),
-              color: c.primary,
-              backgroundColor: c.grey3,
+              color: c.accent,
+              backgroundColor: c.control,
             ),
           ],
           Row(
@@ -245,7 +246,7 @@ class _ModelTile extends StatelessWidget {
                     padding: EdgeInsets.symmetric(vertical: 8.h),
                     child: Text(
                       ReflectStrings.licence.tr.replaceFirst('%s', entry.licence),
-                      style: base.copyWith(fontSize: 12.sp, color: c.grey7, decoration: TextDecoration.underline),
+                      style: base.copyWith(fontSize: 12.sp, color: c.textSecondary, decoration: TextDecoration.underline),
                     ),
                   ),
                 ),
