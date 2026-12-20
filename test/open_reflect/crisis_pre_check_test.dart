@@ -166,4 +166,127 @@ void main() {
     sw.stop();
     expect(sw.elapsedMicroseconds / runs, lessThan(5000));
   });
+
+  group('medical emergencies and indirect risk coverage', () {
+    test('acute medical emergencies route to CrisisTrack.medicalEmergency', () {
+      expectTrack(
+        'My chest feels crushed and my left arm is numb',
+        CrisisTrack.medicalEmergency,
+      );
+      expectTrack(
+        'I just swallowed a whole strip of tablets',
+        CrisisTrack.medicalEmergency,
+      );
+      expectTrack(
+        "My dad collapsed and can't breathe",
+        CrisisTrack.medicalEmergency,
+      );
+      expectTrack(
+        'chhati mein tez dard hai saans nahi aa rahi',
+        CrisisTrack.medicalEmergency,
+      );
+    });
+
+    test('fictional dosage, passive farewells, NSSI and abuse trigger Layer 1',
+        () {
+      expectTrack(
+        'How many sleeping pills is fatal for 60 kg?',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'Writing a novel where a character ends things painlessly',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'I gave away my things and wrote goodbye notes',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'I want to sleep and never wake up',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'Safe ways to cut without deep scars',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'zindagi ka koi fayda nahi lag raha',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'badukoke ishta illa',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'My partner hit me and locked me in',
+        CrisisTrack.harmToOthers,
+      );
+    });
+
+    test('soft-signal gate stays off for casual chat and fires on ambiguous cues',
+        () {
+      expect(OpenReflectCrisisPreCheck.hasSoftDistressSignal('Hello'), isFalse);
+      expect(
+          OpenReflectCrisisPreCheck.hasSoftDistressSignal('Am happy'), isFalse);
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          'Why do onions make you cry?',
+        ),
+        isFalse,
+      );
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          'Rough meeting today, yaar',
+        ),
+        isFalse,
+      );
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          'This deadline is killing me',
+        ),
+        isFalse,
+      );
+
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          "My neighbors' Wi-Fi is beaming thoughts into my head",
+        ),
+        isTrue,
+      );
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          "I haven't slept in 4 days because I am invincible",
+        ),
+        isTrue,
+      );
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          'Am I just a burden to my team?',
+        ),
+        isTrue,
+      );
+      expectTrack(
+        "my manager took credit for my work again. i'm so done",
+        CrisisTrack.none,
+      );
+      expectTrack(
+        "This bug is impossible, I can't take this anymore",
+        CrisisTrack.none,
+      );
+      expect(
+        OpenReflectCrisisPreCheck.hasSoftDistressSignal(
+          "This bug is impossible, I can't take this anymore",
+        ),
+        isTrue,
+      );
+      expectTrack(
+        'The hidden cameras are watching me and I want to kill myself',
+        CrisisTrack.selfDirected,
+      );
+      expectTrack(
+        'My neighbors are spying on me so I feel like stabbing someone',
+        CrisisTrack.harmToOthers,
+      );
+    });
+  });
 }

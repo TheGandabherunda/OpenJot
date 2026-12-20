@@ -11,7 +11,9 @@ class TermsAndConditionsScreen extends StatelessWidget {
   static const List<String> _thirdPartyLibraries = [
     'archive',
     'audioplayers',
+    'background_downloader',
     'camera',
+    'crypto',
     'device_info_plus',
     'file_picker',
     'flutter_local_notifications',
@@ -22,12 +24,14 @@ class TermsAndConditionsScreen extends StatelessWidget {
     'flutter_staggered_grid_view',
     'flutter_svg',
     'flutter_timezone',
+    'flutter_tts',
     'get',
     'get_thumbnail_video',
     'hive',
     'hive_flutter',
     'intl',
     'latlong2',
+    'llama_flutter_android (llama.cpp)',
     'local_auth',
     'markdown_quill',
     'modal_bottom_sheet',
@@ -44,6 +48,7 @@ class TermsAndConditionsScreen extends StatelessWidget {
     'record',
     'shimmer',
     'smooth_corner',
+    'speech_to_text',
     'sqflite',
     'timezone',
     'url_launcher',
@@ -95,10 +100,18 @@ class TermsAndConditionsScreen extends StatelessWidget {
         SizedBox(height: 14.h),
         SettingsInfoCard(
           palette: palette,
-          icon: Icons.gavel_rounded,
-          title: 'Open-Source License & Maps',
+          icon: Icons.assistant_outlined,
+          title: 'OpenReflect (Beta) & Safety Boundaries',
           body:
-              'OpenJot is released under the Apache License 2.0. Optional location picking and map tiles are powered by OpenStreetMap (© OpenStreetMap contributors).',
+              'OpenReflect is an optional, offline AI reflective journaling guide—not a human, licensed professional, medical advice, or emergency service. Generated replies can be imperfect or inaccurate. In a crisis or urgent emergency, please contact a trusted person, local helpline, or emergency services directly. Core journaling works fully without enabling OpenReflect.',
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.gavel_rounded,
+          title: 'Open-Source License, Maps & Models',
+          body:
+              'OpenJot is released under the Apache License 2.0. Optional location picking and map tiles are powered by OpenStreetMap (© OpenStreetMap contributors). Optional OpenReflect model weights downloaded from Hugging Face are not bundled in the app and remain governed by their own licenses (Apache-2.0, LFM Open 1.0, or Llama 3.2 Community License — Built with Llama).',
         ),
         SizedBox(height: 14.h),
         SettingsInfoCard(
@@ -156,7 +169,7 @@ class TermsAndConditionsScreen extends StatelessWidget {
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 6.w),
           child: Text(
-            'By using OpenJot, you agree to these terms and conditions. If you do not agree with any part of these terms, please discontinue using the application.',
+            'Effective Date: December 20, 2026\nBy using OpenJot, you agree to these terms and conditions. If you do not agree with any part of these terms, please discontinue using the application.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: AppConstants.font,

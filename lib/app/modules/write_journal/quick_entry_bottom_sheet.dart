@@ -578,7 +578,7 @@ class _QuickEntryBottomSheetState extends State<QuickEntryBottomSheet>
       showCupertinoModalBottomSheet(
         context: rootContext,
         expand: true,
-        backgroundColor: null,
+        backgroundColor: Colors.transparent,
         bounce: true,
         animationCurve: Curves.easeOutCubic,
         duration: const Duration(milliseconds: 400),

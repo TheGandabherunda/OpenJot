@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +12,11 @@ import 'package:flutter/services.dart';
 ///   same shape either way, so switching OpenReflect on or off never recreates
 ///   the button.
 /// - [enabled] true: a quick tap still goes to the child (Quick Entry).
-///   Holding past [startDelay] starts a ring that fills over [holdDuration];
-///   when it completes, [onHoldComplete] runs (with a haptic). Lifting the
-///   finger, dragging away or scrolling before that just lets the ring fade.
-///   The ring never starts on a quick tap.
+///   Holding past [startDelay] grows an expanding radial halftone dot-matrix
+///   halo over [holdDuration]; when it completes, [onHoldComplete] runs
+///   (with a haptic) and the halo clears once the chat sheet starts opening.
+///   Lifting the finger, dragging away or scrolling before that lets the dots
+///   fade. The effect never starts on a quick tap.
 class ReflectHoldRing extends StatefulWidget {
   final Widget child;
   final VoidCallback onHoldComplete;
@@ -29,8 +33,8 @@ class ReflectHoldRing extends StatefulWidget {
     required this.ringColor,
     this.enabled = true,
     this.ringWidth = 3,
-    this.startDelay = kLongPressTimeout,
-    this.holdDuration = const Duration(milliseconds: 350),
+    this.startDelay = const Duration(milliseconds: 320),
+    this.holdDuration = const Duration(milliseconds: 420),
   });
 
   @override
@@ -68,8 +72,8 @@ class _ReflectHoldRingState extends State<ReflectHoldRing>
     if (status != AnimationStatus.completed || !_holding) return;
     _holding = false;
     HapticFeedback.mediumImpact();
-    // Clear the ring after the sheet has started opening so it never stays
-    // drawn under the sheet.
+    // Clear the dots after the sheet starts opening so no post-completion
+    // animation continues behind the sheet.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _fill.value = 0;
     });
@@ -115,10 +119,9 @@ class _ReflectHoldRingState extends State<ReflectHoldRing>
           : const <Type, GestureRecognizerFactory>{},
       child: CustomPaint(
         foregroundPainter: enabled
-            ? _HoldRingPainter(
+            ? _HoldDotsPainter(
                 progress: _fill,
                 color: widget.ringColor,
-                width: widget.ringWidth,
               )
             : null,
         child: widget.child,
@@ -127,32 +130,74 @@ class _ReflectHoldRingState extends State<ReflectHoldRing>
   }
 }
 
-class _HoldRingPainter extends CustomPainter {
+class _HoldDotsPainter extends CustomPainter {
   final Animation<double> progress;
   final Color color;
-  final double width;
 
-  _HoldRingPainter({
+  _HoldDotsPainter({
     required this.progress,
     required this.color,
-    required this.width,
   }) : super(repaint: progress);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final t = Curves.easeOut.transform(progress.value);
-    if (t <= 0) return;
-    final rect =
-        Rect.fromLTWH(0, 0, size.width, size.height).inflate(width * 1.5);
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = width
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(rect, -1.5707963, 6.2831853 * t, false, paint);
+    final raw = progress.value;
+    if (raw <= 0) return;
+
+    final t = Curves.easeOutQuad.transform(raw);
+    final center = Offset(size.width / 2, size.height / 2);
+    final buttonRadius = size.shortestSide / 2;
+    final double ringStep = (buttonRadius * 0.175).clamp(4.8, 6.6);
+    const int ringCount = 11;
+    final double baseR0 = buttonRadius + ringStep * 0.7;
+    final double outwardDrift = ringStep * 2.4 * t;
+    final double r0 = baseR0 + outwardDrift * 0.25;
+    final double rEnd = baseR0 + (ringCount - 1) * ringStep + outwardDrift;
+    final double activeReach =
+        lerpDouble(r0 + ringStep * 2.5, rEnd + ringStep * 2.5, t)!;
+    final double peakRadius =
+        lerpDouble(r0 + ringStep * 0.8, r0 + ringStep * 4.2, t)!;
+    final double maxDotRadius = ringStep * 0.44;
+    final double masterScale = 0.42 + 0.58 * t;
+    final double masterAlpha = 0.45 + 0.55 * t;
+    final paint = Paint()..style = PaintingStyle.fill;
+
+    for (var k = 0; k < ringCount; k++) {
+      final r = baseR0 + k * ringStep + outwardDrift * ((k + 1) / ringCount);
+      final wave = ((activeReach - r) / (ringStep * 3.0)).clamp(0.0, 1.0);
+      if (wave <= 0) continue;
+
+      final localGrow = Curves.easeOutCubic.transform(wave);
+      final dist = r - peakRadius;
+      final halfSpan = dist >= 0 ? ringStep * 6.5 : ringStep * 3.2;
+      final norm = (dist / halfSpan).clamp(-1.0, 1.0);
+      final bell = 0.5 * (1.0 + math.cos(math.pi * norm));
+      final envelope = 0.12 + 0.88 * math.pow(bell, 1.35).toDouble();
+      final dotRadius = maxDotRadius * envelope * localGrow * masterScale;
+      if (dotRadius < 0.35) continue;
+
+      final alpha = (color.a * (0.30 + 0.65 * envelope) * localGrow * masterAlpha)
+          .clamp(0.0, 1.0);
+      paint.color = color.withValues(alpha: alpha);
+
+      final count = math.max(18, (2 * math.pi * r / ringStep).round());
+      final angleStep = (2 * math.pi) / count;
+      final angleOffset = k.isOdd ? angleStep * 0.5 : 0.0;
+      for (var i = 0; i < count; i++) {
+        final theta = i * angleStep + angleOffset;
+        canvas.drawCircle(
+          Offset(
+            center.dx + r * math.cos(theta),
+            center.dy + r * math.sin(theta),
+          ),
+          dotRadius,
+          paint,
+        );
+      }
+    }
   }
 
   @override
-  bool shouldRepaint(covariant _HoldRingPainter old) =>
-      old.color != color || old.width != width || old.progress != progress;
+  bool shouldRepaint(covariant _HoldDotsPainter old) =>
+      old.color != color || old.progress != progress;
 }

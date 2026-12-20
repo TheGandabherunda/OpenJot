@@ -8,6 +8,8 @@ import 'package:open_jot/app/core/services/open_reflect/prompt_builder.dart';
 class FakeLlmEngine implements LlmEngine {
   final List<String> replies;
   final List<List<ReflectPromptMessage>> calls = <List<ReflectPromptMessage>>[];
+  final List<List<ReflectPromptMessage>> warmUps =
+      <List<ReflectPromptMessage>>[];
   final List<ReflectGenerationConfig> configs = <ReflectGenerationConfig>[];
   bool loaded = true;
   int stops = 0;
@@ -22,16 +24,22 @@ class FakeLlmEngine implements LlmEngine {
   @override
   String? get loadedModelPath => loaded ? '/fake/model.gguf' : null;
 
+  @override
+  String? get loadedModelFamily => loaded ? modelFamily : null;
+
   String? template;
+  String? modelFamily;
 
   @override
   Future<void> load(
     String modelPath, {
     int contextSize = 2048,
     String? chatTemplate,
+    String? modelFamily,
   }) async {
     loaded = true;
     template = chatTemplate;
+    if (modelFamily != null) this.modelFamily = modelFamily;
   }
 
   @override
@@ -47,6 +55,10 @@ class FakeLlmEngine implements LlmEngine {
       yield i == 0 ? words[i] : ' ${words[i]}';
     }
   }
+
+  @override
+  Future<void> warmUp(List<ReflectPromptMessage> prefixMessages) async =>
+      warmUps.add(prefixMessages);
 
   @override
   Future<void> stop() async => stops++;

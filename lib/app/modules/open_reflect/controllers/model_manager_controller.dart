@@ -10,6 +10,7 @@ import '../../../core/services/open_reflect/llama_engine.dart';
 import '../../../core/services/open_reflect/llm_engine.dart';
 import '../../../core/services/open_reflect/model_catalog.dart';
 import '../../../core/services/open_reflect/model_download_service.dart';
+import '../../../core/services/open_reflect/prompt_builder.dart';
 
 /// Which model is selected, whether it is loaded, and when to free its memory.
 ///
@@ -37,7 +38,23 @@ class ModelManagerController extends GetxController {
   ReflectCatalogEntry? get recommended =>
       ReflectModelCatalog.recommendedFor(totalRamMb.value);
 
-  bool get hasUsableModel => selected != null && downloads.isReady(selected!.id);
+  bool get hasUsableModel =>
+      selected != null &&
+      (statuses.value[selected!.id]?.state ==
+              ReflectDownloadState.downloaded ||
+          downloads.isReady(selected!.id));
+
+  /// Downloaded language models ready to select inline from the composer.
+  List<ReflectCatalogEntry> get availableModels {
+    final map = statuses.value;
+    return ReflectModelCatalog.languageModels
+        .where(
+          (m) =>
+              (map[m.id]?.state ?? downloads.statusOf(m.id).state) ==
+              ReflectDownloadState.downloaded,
+        )
+        .toList();
+  }
 
   @override
   void onInit() {
@@ -75,10 +92,22 @@ class ModelManagerController extends GetxController {
     if (engine.isLoaded) await engine.unload();
   }
 
+  Future<bool>? _loadingFuture;
+
   /// Loads the selected model if needed. Returns false when there is none;
   /// throws [ReflectInferenceException] (loadFailed) when loading fails, so
   /// the chat shows an error instead of waiting.
-  Future<bool> ensureLoaded() async {
+  Future<bool> ensureLoaded() {
+    final inFlight = _loadingFuture;
+    if (inFlight != null) return inFlight;
+    final task = _ensureLoaded();
+    _loadingFuture = task;
+    return task.whenComplete(() {
+      if (identical(_loadingFuture, task)) _loadingFuture = null;
+    });
+  }
+
+  Future<bool> _ensureLoaded() async {
     final entry = selected;
     if (entry == null || !downloads.isReady(entry.id)) return false;
     final path = await ModelDownloadService.pathFor(entry);
@@ -90,6 +119,21 @@ class ModelManagerController extends GetxController {
         path,
         contextSize: LlamaEngine.defaultContextSize,
         chatTemplate: entry.chatTemplate,
+        modelFamily: entry.family,
+      );
+      unawaited(
+        engine
+            .warmUp(<ReflectPromptMessage>[
+              ReflectPromptMessage(
+                'system',
+                ReflectPromptBuilder.systemPrompt(
+                  ReflectMode.text,
+                  compactForSmallModel: entry.isSmall,
+                  indicCapable: entry.family != 'LFM2.5',
+                ),
+              ),
+            ])
+            .catchError((Object _) {}),
       );
       return true;
     } on ReflectInferenceException {

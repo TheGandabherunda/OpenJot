@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
-  "verified_date": "2026-12-11",
-  "review_status": "Numbers supplied with the OpenReflect spec. Tele-MANAS (IN) confirmed; every other entry must be re-checked by a maintainer before each release.",
+  "verified_date": "2026-12-20",
+  "review_status": "Primary national crisis lines re-checked Dec 20, 2026 against public listings. Maintainers should periodically verify secondary/alternate lines against official regional directories before each release.",
   "fallback": {
     "name": "Find A Helpline (Global Directory)",
     "url": "https://findahelpline.com",

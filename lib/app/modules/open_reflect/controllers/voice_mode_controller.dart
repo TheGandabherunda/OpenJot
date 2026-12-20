@@ -108,9 +108,11 @@ class VoiceModeController extends GetxController {
     if (last?.role == ReflectRole.support) {
       // Crisis: stop the loop and speak the calm script once.
       final track = chat.lastCrisisTrack.value;
-      final script = track == CrisisTrack.harmToOthers
-          ? ReflectStrings.supportOthersSpoken
-          : ReflectStrings.supportSelfSpoken;
+      final script = switch (track) {
+        CrisisTrack.medicalEmergency => ReflectStrings.supportMedicalSpoken,
+        CrisisTrack.harmToOthers => ReflectStrings.supportOthersSpoken,
+        _ => ReflectStrings.supportSelfSpoken,
+      };
       phase.value = VoicePhase.speaking;
       await tts.speak(script.tr, latinLanguage: latinVoiceLanguage());
       active.value = false;

@@ -296,6 +296,7 @@ class SettingsScreenController extends GetxController {
       final result = await Get.bottomSheet(
         const SetPinBottomSheet(),
         isScrollControlled: true,
+        backgroundColor: Colors.transparent,
       );
       if (result == true) {
         appLock.value = true;
@@ -311,6 +312,7 @@ class SettingsScreenController extends GetxController {
         final result = await Get.bottomSheet(
           const VerifyPinBottomSheet(),
           isScrollControlled: true,
+          backgroundColor: Colors.transparent,
         );
         if (result == true) {
           authenticated = true;
@@ -336,6 +338,7 @@ class SettingsScreenController extends GetxController {
       final result = await Get.bottomSheet(
         const VerifyPinBottomSheet(),
         isScrollControlled: true,
+        backgroundColor: Colors.transparent,
       );
       if (result == true) {
         authenticated = true;
@@ -346,6 +349,7 @@ class SettingsScreenController extends GetxController {
       final result = await Get.bottomSheet(
         const SetPinBottomSheet(),
         isScrollControlled: true,
+        backgroundColor: Colors.transparent,
       );
       if (result == true) {
         CustomToast.showToast(

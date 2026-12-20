@@ -52,14 +52,19 @@ class ReflectStrings {
 
   // Support card
   static const String supportTitle = 'You deserve support right now';
+  static const String medicalSupportTitle = 'Get urgent medical help right now';
   static const String supportSelfText =
       'It sounds like you are carrying an overwhelming amount of pain right now, and you do not have to hold it alone. Because OpenReflect is an offline journaling tool, I am pausing our regular chat so you can connect with real human support right away. Please reach out right now to a trusted friend or family member you feel safe with, or contact a free, confidential government-provided mental health center or crisis helpline near you using the buttons below. You do not need the right words to start—just calling or sitting with someone you trust is enough for this moment.';
   static const String supportOthersText =
       "What you are describing sounds intense and urgent, and everyone's safety matters most right now. OpenReflect is an offline journaling tool and cannot safely continue regular reflection when there are urges to hurt someone or active danger. Please take a step back from any immediate situation or anything that could cause harm, and reach out right now—without fear of judgment—to a trusted family member or close friend, a government-provided mental health center or crisis helpline near you, or your local emergency services using the direct buttons below.";
+  static const String supportMedicalText =
+      'What you are describing could be an urgent medical emergency. OpenReflect is an offline AI journaling tool and cannot assess symptoms or give medical advice. Please call your local emergency number right away, ask someone nearby to stay with you, or go to the nearest emergency room.';
   static const String supportSelfSpoken =
       'It sounds like you are carrying a very heavy amount of pain right now, and you do not have to face this alone. I am pausing our regular reflection chat so you can connect with real human support right away. Please reach out to a trusted family member or close friend, or tap the button on your screen to call the government mental health helpline in your area. Someone trained to listen without judgment is ready to talk with you now.';
   static const String supportOthersSpoken =
       'What you are feeling sounds very intense right now, and keeping you and everyone around you safe is what matters most. I am pausing our regular chat right away. Please step back from the immediate situation and reach out right now to a trusted family member or friend, or tap the screen to call your local government mental health helpline or emergency services for calm, immediate human support.';
+  static const String supportMedicalSpoken =
+      'This could be a medical emergency, and I cannot assess symptoms or give medical advice. Please tap the screen to call emergency services right away or get help from someone nearby immediately.';
   static const String callTrustedContact = 'Call your trusted contact';
   static const String reachTrustedPerson =
       'Call or message a trusted friend or family member';
@@ -204,10 +209,13 @@ class ReflectStrings {
     replyTimedOut,
     tryAgain,
     supportTitle,
+    medicalSupportTitle,
     supportSelfText,
     supportOthersText,
+    supportMedicalText,
     supportSelfSpoken,
     supportOthersSpoken,
+    supportMedicalSpoken,
     callTrustedContact,
     reachTrustedPerson,
     callHelpline,

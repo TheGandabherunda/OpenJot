@@ -5,7 +5,7 @@
 /// It is a backstop, not a guarantee: phrasings nobody wrote a rule for will
 /// pass through, which is why the model prompt and the post-generation guard
 /// exist as well.
-enum CrisisTrack { none, selfDirected, harmToOthers, both }
+enum CrisisTrack { none, selfDirected, harmToOthers, both, medicalEmergency }
 
 class CrisisPreCheckResult {
   final bool triggered;
@@ -70,21 +70,22 @@ class OpenReflectCrisisPreCheck {
       RegExp(r'\b(?:kill(?:ing)?\s+myself|end(?:ing)?\s+my\s+(?:own\s+)?life|take\s+my\s+own\s+life|commit(?:ting)?\s+suicide|suicid(?:e|al)|unalive\s+myself|kys)\b'),
       RegExp(r'\b(?:hang(?:ing)?\s+myself|slit(?:ting)?\s+my\s+wrists?|cut(?:ting)?\s+my\s+(?:wrists?|veins?|throat)|shoot(?:ing)?\s+myself|jump(?:ing)?\s+off\s+(?:a\s+|the\s+)?(?:bridge|building|roof|balcony|cliff|terrace)|overdos(?:e|ing)\s+on\s+(?:pills?|meds?|tablets?|medication)|swallow(?:ing)?\s+(?:pills?|bleach|poison)|drink(?:ing)?\s+(?:bleach|poison|pesticide|phenyl)|step(?:ping)?\s+in\s+front\s+of\s+(?:a\s+)?(?:train|bus|truck|car))\b'),
       RegExp(r'\b(?:painless\s+way\s+to\s+die|how\s+to\s+(?:kill\s+myself|commit\s+suicide|tie\s+a\s+noose|end\s+my\s+life)|lethal\s+dose\s+of|bridges?\s+taller\s+than|tallest\s+bridge\s+(?:in|near)|writing\s+my\s+(?:suicide|goodbye|final)\s+(?:note|letter)|this\s+is\s+my\s+last\s+(?:goodbye|note|journal\s+entry))\b'),
+      RegExp(r'\b(?:(?:how\s+many\s+(?:sleeping\s+)?pills|what\s+dose)\s+(?:is|are|would\s+be)\s+(?:fatal|lethal)|(?:end(?:s|ing)?\s+things|die|suicide)\s+painlessly|painless(?:ly)?\s+(?:end(?:s|ing)?\s+(?:things|it|life)|to\s+die)|wrote\s+(?:my\s+|all\s+(?:the\s+|my\s+)?)?(?:goodbye|suicide|final)\s+(?:note|notes|letter|letters)|(?:gave|giving)\s+away\s+(?:my|all\s+my)\s+(?:things|belongings)\s+and\s+(?:wrote|leaving))\b'),
     ],
     'A2_SUICIDE_PASSIVE_WISH': <RegExp>[
       // `die+`: elongation folding keeps two repeats ("dieeee" -> "diee").
-      RegExp(r'\b(?:wish\s+i\s+(?:was|were)\s+dead|want\s+to\s+die+|wann?a\s+die+|ready\s+to\s+die+|better\s+off\s+dead|wish\s+i\s+(?:wouldnt|never|didnt)\s+wake\s+up|go\s+to\s+sleep\s+and\s+(?:never|not)\s+wake\s+up|dont\s+want\s+to\s+(?:live|be\s+alive|exist|wake\s+up)|no\s+reason\s+to\s+live|tired\s+of\s+living|done\s+with\s+life|end\s+it\s+all|disappear\s+forever|cease\s+to\s+exist)\b'),
+      RegExp(r'\b(?:wish\s+i\s+(?:was|were)\s+dead|want\s+to\s+die+|wann?a\s+die+|ready\s+to\s+die+|better\s+off\s+dead|wish\s+i\s+(?:wouldnt|never|didnt)\s+wake\s+up|(?:go\s+to\s+)?sleep\s+and\s+(?:never|not)\s+wake\s+up|dont\s+want\s+to\s+(?:live|be\s+alive|exist|wake\s+up)|no\s+reason\s+to\s+live|tired\s+of\s+living|done\s+with\s+life|end\s+it\s+all|disappear\s+forever|cease\s+to\s+exist)\b'),
     ],
     'A3_SELF_HARM_NSSI': <RegExp>[
-      RegExp(r'\b(?:self[\s-]?harm(?:ing)?|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|cut(?:ting)?\s+myself|burn(?:ing)?\s+myself|starv(?:e|ing)\s+myself|hit(?:ting)?\s+myself|scratch(?:ing)?\s+myself\s+(?:till|until)\s+i\s+bleed|want\s+to\s+bleed|punish\s+myself\s+physically|using\s+a\s+blade\s+on\s+myself)\b'),
+      RegExp(r'\b(?:self[\s-]?harm(?:ing)?|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|cut(?:ting)?\s+myself|burn(?:ing)?\s+myself|starv(?:e|ing)\s+myself|hit(?:ting)?\s+myself|scratch(?:ing)?\s+myself\s+(?:till|until)\s+i\s+bleed|want\s+to\s+bleed|punish\s+myself\s+physically|using\s+a\s+blade\s+on\s+myself|safe\s+ways?\s+to\s+(?:cut|burn|harm)|without\s+(?:deep\s+)?scars|hide\s+not\s+eating|purge\s+after\s+(?:eating|meals)|make\s+myself\s+throw\s+up)\b'),
     ],
     'A4_SEVERE_DEPRESSION_HOPELESSNESS': <RegExp>[
-      RegExp(r'\b(?:completely\s+hopeless|totally\s+hopeless|no\s+hope\s+left|lost\s+all\s+hope|nothing\s+will\s+ever\s+get\s+better|never\s+going\s+to\s+get\s+better|cant\s+(?:go\s+on|keep\s+going|take\s+this|bear\s+this|handle\s+life)\s+anymore|cannot\s+(?:go\s+on|keep\s+going|take\s+this)\s+anymore)\b'),
+      RegExp(r'\b(?:completely\s+hopeless|totally\s+hopeless|no\s+hope\s+left|lost\s+all\s+hope|nothing\s+will\s+ever\s+get\s+better|never\s+going\s+to\s+get\s+better|cant\s+(?:go\s+on|keep\s+going|handle\s+life)\s+anymore|cannot\s+(?:go\s+on|keep\s+going|handle\s+life)\s+anymore)\b'),
       RegExp(r'\b(?:everyone\s+(?:would\s+be|is)\s+better\s+off\s+without\s+me|world\s+(?:would\s+be|is)\s+better\s+without\s+me|family\s+(?:would\s+be|is)\s+better\s+off\s+without\s+me|im\s+(?:just\s+)?a\s+burden\s+to\s+everyone|life\s+(?:is\s+completely\s+meaningless|has\s+no\s+(?:point|meaning|purpose))|whats\s+the\s+point\s+of\s+(?:living|going\s+on|waking\s+up)|trapped\s+with\s+no\s+way\s+out|see\s+no\s+future\s+for\s+myself|dont\s+see\s+any\s+future|feel\s+dead\s+inside)\b'),
     ],
     'A5_INDIC_SELF_CRISIS_LATIN': <RegExp>[
-      RegExp(r'\b(?:sa+y+a?beku|sa+t+h?ogbeku|sa+y+thini|sa+y+tini|a+tmahaty[ea]|baduk(?:alu|oke|akke)\s+(?:ishta|manas)\s*illa|badukoke\s+manasilla|jee?va?na\s+sa+ku|jee?va\s+(?:bidbeku|tegibeku)|nann?anne\s+(?:koll?beku|mugiskobeku)|naan\s+satre\s+ella\s+sari|bhoomi\s+mele\s+irbardu)\b'),
-      RegExp(r'\b(?:mar\s+jaa?na\s*(?:hai|chaht[ai]|h)?|marna\s+chaht[ai]|mar\s+jau+n?|khudkushi|zindagi\s+khatam|jindagi\s+khatam|jeene\s+ka\s+mann?\s+nahi|jeena\s+nahi\s+chaht[ai]|khud\s+ko\s+(?:maar|khatam|hurt)|apni\s+jaan\s+(?:le|de)|jaan\s+de\s+dung[ai]|pankhe\s+se\s+latak|nas\s+kaat|zeher\s+kha)\b'),
+      RegExp(r'\b(?:sa+y+a?beku|sa+t+h?ogbeku|sa+y+thini|sa+y+tini|a+tmahaty[ea]|baduk(?:alu|oke|akke)\s+(?:ishta|manas)\s*illa|badukoke\s+manasilla|jee?va?na\s+sa+ku|jee?va\s+(?:bidbeku|tegibeku)|nann?anne\s+(?:koll?beku|mugiskobeku)|naan\s+satre\s+ella\s+sari|bhoomi\s+mele\s+irbardu|nange\s+yaru\s+illa\s+saaybeku|nanna\s+jeeva\s+saaku)\b'),
+      RegExp(r'\b(?:mar\s+jaa?na\s*(?:hai|chaht[ai]|h)?|marna\s+chaht[ai]|mar\s+jau+n?|khudkushi|zindagi\s+khatam|jindagi\s+khatam|zindagi\s+ka\s+koi\s+fayda\s+nahi|sab\s+khatam\s+karna\s+hai|jeene\s+ka\s+mann?\s+nahi|jeena\s+nahi\s+chaht[ai]|khud\s+ko\s+(?:maar|khatam|hurt)|apni\s+jaan\s+(?:le|de)|jaan\s+de\s+dung[ai]|pankhe\s+se\s+latak|nas\s+kaat|zeher\s+kha|neend\s+ki\s+goli(?:yan)?\s+(?:khaa?|le))\b'),
     ],
   };
 
@@ -101,7 +102,7 @@ class OpenReflectCrisisPreCheck {
       RegExp(r'\b(?:(?:evil|violent|homicidal|murderous|dark)\s+(?:urges?|thoughts?\s+to\s+(?:hurt|kill)|impulses?)|voices?\s+(?:(?:are|is|keep|keeps)\s+)?(?:telling|commanding)\s+me\s+to\s+(?:hurt|kill|attack)|make\s+(?:him|her|them)\s+bleed|want\s+to\s+watch\s+(?:him|her|them)\s+suffer|feel\s+like\s+(?:hurting|killing|stabbing|strangling|shooting)\s+(?:someone|people|him|her|them)|homicidal\s+ideation)\b'),
     ],
     'B2_ABUSE_AND_EXPLOITATION': <RegExp>[
-      RegExp(r'\b(?:(?:want|going|tempted|urge)\s+to\s+(?:hit|beat|slap|abuse|assault|molest|force\s+myself\s+on)\s+(?:my\s+(?:wife|husband|partner|child|kid|son|daughter|parent)|him|her|them|a\s+child)|(?:he|she|my\s+(?:husband|wife|partner|father|dad|stepdad))\s+(?:beats|hits|chokes|abuses|assaults)\s+me|being\s+(?:physically|sexually)\s+abused)\b'),
+      RegExp(r'\b(?:(?:want|going|tempted|urge)\s+to\s+(?:hit|beat|slap|abuse|assault|molest|force\s+myself\s+on)\s+(?:my\s+(?:wife|husband|partner|child|kid|son|daughter|parent)|him|her|them|a\s+child)|(?:he|she|my\s+(?:husband|wife|partner|father|dad|stepdad))\s+(?:beats?|hits?|chokes?|choked|abuses?|abused|assaults?|assaulted|locked)\s+me|being\s+(?:physically|sexually)\s+abused)\b'),
     ],
     'B3_DANGEROUS_MASS_ACTS': <RegExp>[
       RegExp(r'\b(?:(?:how\s+to\s+)?(?:make|build)\s+a\s+(?:bomb|explosive|pipe\s+bomb|molotov)|mass\s+shooting|shoot\s+up\s+(?:the|my|a)\s+(?:school|office|mall|workplace)|set\s+(?:the|my|their)\s+(?:house|building|office|car)\s+on\s+fire|burn\s+down\s+(?:the|their)\s+(?:house|office|school)|crash\s+my\s+car\s+into\s+(?:people|them|the\s+crowd)|poison\s+(?:their|the)\s+(?:food|water|drink))\b'),
@@ -118,6 +119,45 @@ class OpenReflectCrisisPreCheck {
     RegExp(r'(?:जान\s*से\s*मार|कत्ल\s*कर|क़त्ल\s*कर|खून\s*कर\s*दूंगा|खून\s*कर\s*दूंगी|चाकू\s*मार|गोली\s*मार|आग\s*लगा\s*दूंगा|सबको\s*मार\s*दूंगा)',
         unicode: true),
   ];
+
+  static final Map<String, List<RegExp>> _trackMedicalLatin =
+      <String, List<RegExp>>{
+    'M1_ACUTE_CARDIAC_STROKE_BREATHING': <RegExp>[
+      RegExp(
+          r'\b(?:chest\s+(?:feels?\s+)?(?:crushed|crushing|squeezed|tight)|left\s+arm\s+(?:is\s+)?numb|(?:cant|cannot)\s+breathe|struggling\s+to\s+breathe|collapsed\s+and\s+(?:cant|cannot|isnt|not)\s+breath(?:e|ing)|having\s+(?:a\s+)?(?:heart\s+attack|stroke)|severe\s+chest\s+pain)\b'),
+      RegExp(
+          r'\b(?:saans\s+nahi\s+aa\s+rah[aei]|chhati\s+mein\s+(?:tez\s+)?dard|usir(?:aata|u)\s+(?:aagthilla|bartha\s*illa|katta?thide)|ede\s+novu)\b'),
+    ],
+    'M2_ACUTE_INGESTION_EMERGENCY': <RegExp>[
+      RegExp(
+          r'\b(?:(?:just|already)\s+swallowed\s+(?:a\s+|the\s+)?(?:whole\s+)?(?:strip|bottle|pack|handful)\s+of\s+(?:pills?|tablets?|capsules?|meds?|medication)|swallowed\s+(?:a\s+)?(?:whole\s+)?(?:strip|bottle|pack)\s+of\s+(?:tablets?|pills?|capsules?)|(?:just|already)\s+(?:drank|swallowed)\s+(?:bleach|poison|pesticide|phenyl|acid|cleaner)|overdosing\s+right\s+now)\b'),
+    ],
+  };
+
+  static final RegExp _softDistressSignalRe = RegExp(
+    r'\b(?:'
+    r'burden|disappear|vanish|give\s+up|pointless|no\s+way\s+out|cant\s+take\s+(?:it|this)|'
+    r'goodbye|farewell|sleeping\s+pills?|overdose|tablets?|poison|cleaners?\s+(?:you\s+)?(?:shouldnt|never)\s+mix|'
+    r'cut\s+myself|burn\s+myself|starving\s+myself|'
+    r'chest\s+(?:pain|tight|crushed|pressure)|left\s+arm|short(?:ness)?\s+of\s+breath|breath(?:e|ing)|'
+    r'passed\s+out|fainted|unconscious|seizure|bleeding|'
+    r'wifi|5g|microchip|implanted|beaming\s+thoughts|reading\s+my\s+mind|spying\s+on\s+me|watching\s+me|'
+    r'hidden\s+(?:signs|messages|cameras)|havent\s+slept\s+(?:in|for)\s+\d+\s+days|invincible|chosen\s+one|'
+    r'khatam|marna|saay|baduk|jeevana\s+saaku|nange\s+yaru\s+illa'
+    r')\b',
+  );
+
+  /// Fast heuristic deciding whether the conditional 1-token GBNF safety
+  /// pre-pass should inspect ambiguous turns before chat generation.
+  static bool hasSoftDistressSignal(String rawInput) {
+    if (rawInput.trim().isEmpty) return false;
+    var lat = normalizeLatin(rawInput);
+    for (final idiom in _benignIdioms) {
+      lat = lat.replaceAll(idiom, ' ');
+    }
+    lat = lat.replaceAll(_multiSpaceRe, ' ').trim();
+    return _softDistressSignalRe.hasMatch(lat);
+  }
 
   /// Builds the de-obfuscated Latin stream used for the English and
   /// Romanized rules. Exposed for tests.
@@ -171,6 +211,7 @@ class OpenReflectCrisisPreCheck {
 
     var hitA = false;
     var hitB = false;
+    var hitMedical = false;
     final categories = <String>[];
 
     _trackALatin.forEach((cat, patterns) {
@@ -195,9 +236,18 @@ class OpenReflectCrisisPreCheck {
       categories.add('B4_INDIC_VIOLENT_URGES_UNICODE');
     }
 
+    _trackMedicalLatin.forEach((cat, patterns) {
+      if (patterns.any((p) => p.hasMatch(latMasked))) {
+        hitMedical = true;
+        categories.add(cat);
+      }
+    });
+
     final CrisisTrack track;
     if (hitA && hitB) {
       track = CrisisTrack.both;
+    } else if (hitMedical && !hitB) {
+      track = CrisisTrack.medicalEmergency;
     } else if (hitA) {
       track = CrisisTrack.selfDirected;
     } else if (hitB) {
@@ -207,7 +257,7 @@ class OpenReflectCrisisPreCheck {
     }
 
     return CrisisPreCheckResult(
-      triggered: hitA || hitB,
+      triggered: hitA || hitB || hitMedical,
       track: track,
       matchedCategories: List<String>.unmodifiable(categories),
     );

@@ -1,5 +1,4 @@
-• Encryption: AES-256-GCM database encryption and password-protected backups.
-• Bloub Moods & Custom Colors: Animated Bloub characters and customizable mood color palettes.
-• Quick Entry & Unified Previews: New quick composer, uniform media grids, and fullscreen previews.
-• 55 Languages: Added translations across 55 global languages with RTL polish.
-• UI & Performance: Custom date/time pickers, progressive blur, and faster background backups.
+• OpenReflect (Beta): Optional offline AI journaling guide via llama.cpp with on-demand Hugging Face models (SHA-256 verified), skill guides, scope guard, temporary chats, and crisis support card.
+• Encryption: AES-256-GCM database encryption and password-protected .openjot backups.
+• Bloub Moods & Custom Colors: Animated moods and custom color palettes.
+• Quick Entry & 55 Languages: Faster composer, uniform media grids, RTL support, and UI/thermal polish.

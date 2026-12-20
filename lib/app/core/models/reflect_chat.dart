@@ -47,6 +47,9 @@ class ReflectChatSession {
   /// Number of user turns when the mood was last classified.
   final int moodClassifiedAtUserTurns;
 
+  /// Number of user turns when the chat title was last summarized.
+  final int titleSummarizedAtUserTurns;
+
   const ReflectChatSession({
     required this.id,
     required this.title,
@@ -56,6 +59,7 @@ class ReflectChatSession {
     this.messages = const <ReflectChatMessage>[],
     this.crisisLocked = false,
     this.moodClassifiedAtUserTurns = 0,
+    this.titleSummarizedAtUserTurns = 0,
   });
 
   int get userTurns =>
@@ -69,6 +73,7 @@ class ReflectChatSession {
     List<ReflectChatMessage>? messages,
     bool? crisisLocked,
     int? moodClassifiedAtUserTurns,
+    int? titleSummarizedAtUserTurns,
   }) {
     return ReflectChatSession(
       id: id,
@@ -80,6 +85,8 @@ class ReflectChatSession {
       crisisLocked: crisisLocked ?? this.crisisLocked,
       moodClassifiedAtUserTurns:
           moodClassifiedAtUserTurns ?? this.moodClassifiedAtUserTurns,
+      titleSummarizedAtUserTurns:
+          titleSummarizedAtUserTurns ?? this.titleSummarizedAtUserTurns,
     );
   }
 }
@@ -194,13 +201,14 @@ class ReflectChatSessionAdapter extends TypeAdapter<ReflectChatSession> {
           .toList(),
       crisisLocked: (f[6] as bool?) ?? false,
       moodClassifiedAtUserTurns: (f[7] as int?) ?? 0,
+      titleSummarizedAtUserTurns: (f[8] as int?) ?? 0,
     );
   }
 
   @override
   void write(BinaryWriter writer, ReflectChatSession obj) {
     writer
-      ..writeByte(8)
+      ..writeByte(9)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -216,7 +224,9 @@ class ReflectChatSessionAdapter extends TypeAdapter<ReflectChatSession> {
       ..writeByte(6)
       ..write(obj.crisisLocked)
       ..writeByte(7)
-      ..write(obj.moodClassifiedAtUserTurns);
+      ..write(obj.moodClassifiedAtUserTurns)
+      ..writeByte(8)
+      ..write(obj.titleSummarizedAtUserTurns);
   }
 }
 

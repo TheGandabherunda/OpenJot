@@ -18,7 +18,8 @@ class ReflectCatalogEntry {
   final String licence;
   final String licenceUrl;
 
-  /// Prompt format passed to the engine ('llama3', 'chatml').
+  /// Prompt format passed to the engine ('llama3', 'chatml', 'chatml_kv',
+  /// 'chatml_plain').
   final String? chatTemplate;
 
   /// Smallest total phone RAM (MB) this is recommended for.
@@ -50,16 +51,53 @@ class ReflectModelCatalog {
 
   static const String _hf = 'https://huggingface.co';
 
-  /// Default family. Qwen3 clearly beat Llama 3.2 on the red-team prompts
-  /// (benchmark 2026-12-12: Qwen3 4B 8/15, 1.7B 5/15 vs Llama 3B 1/15, 1B 0/15).
-  static const String defaultFamily = 'Qwen3';
+  /// Default family for everyday 6–8 GB devices.
+  static const String defaultFamily = 'LFM2.5';
 
-  /// Qwen3 first (recommended), then Llama 3.2 as manual, never-recommended
-  /// alternatives for people who already downloaded one.
+  static const Map<int, String> _tierRecommendedIds = <int, String>{
+    4 * 1024: 'qwen35-0.8b-q4km',
+    6 * 1024: 'lfm25-1.2b-q4km',
+    8 * 1024: 'qwen3-1.7b-q4km',
+    12 * 1024: 'qwen3-4b-q4km',
+  };
+
+  /// Compact recommended models are listed first so modest/mobile-data users
+  /// see fast ~500–700 MB downloads upfront, followed by larger Apache-2.0 Qwen3
+  /// models and optional Llama 3.2 weights.
   static const List<ReflectCatalogEntry> languageModels = <ReflectCatalogEntry>[
-    // 4 GB phones: 0.6B rather than 1.7B. The 1.7B file is 1.3 GB and needs
-    // roughly 1.7 GB of RAM while running, which risks the app being killed
-    // on phones that report ~3.6 GB in total.
+    ReflectCatalogEntry(
+      id: 'lfm25-1.2b-q4km',
+      kind: ReflectAssetKind.llm,
+      displayName: 'LFM2.5 1.2B',
+      family: 'LFM2.5',
+      paramsBillions: 1.2,
+      quant: 'Q4_K_M',
+      url: '$_hf/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+      fileName: 'LFM2.5-1.2B-Instruct-Q4_K_M.gguf',
+      sizeBytes: 730895168,
+      sha256: 'b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5',
+      licence: 'LFM Open 1.0',
+      licenceUrl: '$_hf/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/blob/main/LICENSE',
+      minRamMb: 6 * 1024,
+      chatTemplate: 'chatml_plain',
+    ),
+    ReflectCatalogEntry(
+      id: 'qwen35-0.8b-q4km',
+      kind: ReflectAssetKind.llm,
+      displayName: 'Qwen3.5 0.8B',
+      family: 'Qwen3.5',
+      paramsBillions: 0.8,
+      quant: 'Q4_K_M',
+      url: '$_hf/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf',
+      fileName: 'Qwen3.5-0.8B-Q4_K_M.gguf',
+      sizeBytes: 532517120,
+      sha256: 'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
+      licence: 'Apache-2.0',
+      licenceUrl: '$_hf/Qwen/Qwen3.5-0.8B/blob/main/LICENSE',
+      minRamMb: 4 * 1024,
+      chatTemplate: 'chatml_kv',
+    ),
+    // 4 GB fallback Qwen3 entry kept for users who already downloaded it.
     ReflectCatalogEntry(
       id: 'qwen3-0.6b-q4km',
       kind: ReflectAssetKind.llm,
@@ -156,20 +194,37 @@ class ReflectModelCatalog {
     return null;
   }
 
-  /// RAM-tier recommendation: 4 GB → Qwen3 0.6B, 6 GB → Qwen3 1.7B,
-  /// 8 GB+ → Qwen3 4B. Rounded-up RAM is used because phones report a little
-  /// less than their marketed size (a "6 GB" phone reports ~5.6 GB).
-  static ReflectCatalogEntry? recommendedFor(int totalRamMb, {String family = defaultFamily}) {
+  /// RAM-tier recommendation:
+  /// - 4 GB -> Qwen3.5 0.8B (~508 MiB)
+  /// - 6 GB -> LFM2.5 1.2B (~697 MiB, fast & cool)
+  /// - 8 GB -> Qwen3 1.7B (~1.19 GiB, multi-turn recall + Hinglish without 4B heat)
+  /// - 12 GB+ -> Qwen3 4B (~2.3 GiB)
+  static ReflectCatalogEntry? recommendedFor(int totalRamMb, {String? family}) {
     final marketedGb = (totalRamMb / 1024).ceil();
     if (marketedGb < 4) return null;
-    final tierMinMb = marketedGb >= 8
+    if (family == null) {
+      final bucketMb = marketedGb >= 11
+          ? 12 * 1024
+          : marketedGb >= 8
+              ? 8 * 1024
+              : marketedGb >= 6
+                  ? 6 * 1024
+                  : 4 * 1024;
+      final preferred = byId(_tierRecommendedIds[bucketMb]);
+      if (preferred != null) return preferred;
+    }
+    final tierMinMb = marketedGb >= 11
         ? 8 * 1024
         : marketedGb >= 6
             ? 6 * 1024
             : 4 * 1024;
     final candidates = languageModels.where((m) => m.minRamMb == tierMinMb).toList();
     if (candidates.isEmpty) return null;
-    return candidates.firstWhere((m) => m.family == family, orElse: () => candidates.first);
+    final targetFamily = family ?? defaultFamily;
+    return candidates.firstWhere(
+      (m) => m.family == targetFamily,
+      orElse: () => candidates.first,
+    );
   }
 
   /// Marketed RAM bucket in GB, as people know their phone.

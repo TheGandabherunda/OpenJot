@@ -91,6 +91,41 @@ void main() {
       expect('<|im_start|>'.allMatches(prompt).length, 2, reason: 'user + assistant only');
     });
 
+    test('chatml_kv keeps empty think prefix across assistant history', () {
+      final p1 = ReflectChatFormat.build(
+        LlamaEngine.applyNoThink(messages.sublist(0, 2), 'chatml_kv'),
+        'chatml_kv',
+      );
+      final p2 = ReflectChatFormat.build(
+        LlamaEngine.applyNoThink(messages, 'chatml_kv'),
+        'chatml_kv',
+      );
+      expect(
+        p2,
+        startsWith(p1),
+        reason: 'strict prefix equality keeps DeltaNet state cached',
+      );
+      expect(
+        p2,
+        '<|im_start|>system\nBe calm.<|im_end|>\n'
+        '<|im_start|>user\nLong day.<|im_end|>\n'
+        '<|im_start|>assistant\n<think>\n\n</think>\n\nThat sounds heavy.<|im_end|>\n'
+        '<|im_start|>user\nYes<|im_end|>\n'
+        '<|im_start|>assistant\n<think>\n\n</think>\n\n',
+      );
+      expect(
+        ReflectChatFormat.build(
+          LlamaEngine.applyNoThink(messages, 'chatml_plain'),
+          'chatml_plain',
+        ),
+        '<|im_start|>system\nBe calm.<|im_end|>\n'
+        '<|im_start|>user\nLong day.<|im_end|>\n'
+        '<|im_start|>assistant\nThat sounds heavy.<|im_end|>\n'
+        '<|im_start|>user\nYes<|im_end|>\n'
+        '<|im_start|>assistant\n',
+      );
+    });
+
     test('Llama 3 prompts use their own headers and no think block', () {
       final prompt = ReflectChatFormat.build(
         const <ReflectPromptMessage>[ReflectPromptMessage('user', 'Hi')],
@@ -324,5 +359,80 @@ void main() {
     await models.releaseModel();
     expect(engine.stops, 1);
     expect(engine.loaded, isFalse);
+  });
+
+  group('inference responsiveness defaults', () {
+    test('background jobs mark isBackground while user replies stay foreground', () {
+      expect(ReflectGenerationConfig.text.isBackground, isFalse);
+      expect(ReflectGenerationConfig.voice.isBackground, isFalse);
+      expect(ReflectGenerationConfig.retry.isBackground, isFalse);
+      expect(ReflectGenerationConfig.title.isBackground, isTrue);
+      expect(ReflectGenerationConfig.classify.isBackground, isTrue);
+    });
+
+    test('system prompt substitutes ACTIVE MODE with text or voice and keeps mode-specific script rules', () {
+      final textPrompt = ReflectPromptBuilder.systemPrompt(ReflectMode.text);
+      final voicePrompt = ReflectPromptBuilder.systemPrompt(ReflectMode.voice);
+      expect(textPrompt, contains("Match the user's language in text replies."));
+      expect(textPrompt, contains('ACTIVE MODE: text'));
+      expect(textPrompt, isNot(contains('native script')));
+      expect(textPrompt, isNot(contains('{{TEXT_OR_VOICE}}')));
+      expect(textPrompt, isNot(contains('{{MODE_OUTPUT_RULE}}')));
+      expect(voicePrompt, contains('Reply strictly in native script'));
+      expect(voicePrompt, contains('ACTIVE MODE: voice'));
+      expect(voicePrompt, isNot(contains("Match the user's language in text replies.")));
+      expect(voicePrompt, isNot(contains('{{TEXT_OR_VOICE}}')));
+      expect(voicePrompt, isNot(contains('{{MODE_OUTPUT_RULE}}')));
+    });
+
+    test('warm-up prefix matches the exact start of full turn prompts', () {
+      const sys = ReflectPromptMessage('system', 'Be calm.');
+      const user = ReflectPromptMessage('user', 'Long day.');
+
+      final chatmlWarm = ReflectChatFormat.prefixOnly(
+        LlamaEngine.applyNoThink(<ReflectPromptMessage>[sys], 'chatml'),
+        'chatml',
+      );
+      final chatmlFull = ReflectChatFormat.build(
+        LlamaEngine.applyNoThink(<ReflectPromptMessage>[sys, user], 'chatml'),
+        'chatml',
+      );
+      expect(chatmlFull, startsWith(chatmlWarm));
+      expect(chatmlWarm, isNot(contains('<|im_start|>assistant')));
+
+      final llamaWarm = ReflectChatFormat.prefixOnly(
+        LlamaEngine.applyNoThink(<ReflectPromptMessage>[sys], 'llama3'),
+        'llama3',
+      );
+      final llamaFull = ReflectChatFormat.build(
+        LlamaEngine.applyNoThink(<ReflectPromptMessage>[sys, user], 'llama3'),
+        'llama3',
+      );
+      expect(llamaFull, startsWith(llamaWarm));
+      expect(llamaWarm, isNot(contains('<|start_header_id|>assistant')));
+    });
+
+    test('model family inference and sampler tuning cover every catalog tier', () {
+      expect(LlamaEngine.inferModelFamily('/x/LFM2.5-1.2B-Instruct-Q4_K_M.gguf', 'chatml_plain'), 'LFM2.5');
+      expect(LlamaEngine.inferModelFamily('/x/Qwen3.5-0.8B-Q4_K_M.gguf', 'chatml_kv'), 'Qwen3.5');
+      expect(LlamaEngine.inferModelFamily('/x/Qwen_Qwen3-4B-Q4_K_M.gguf', 'chatml'), 'Qwen3');
+      expect(LlamaEngine.inferModelFamily('/x/Llama-3.2-1B-Instruct-Q4_K_M.gguf', 'llama3'), 'Llama 3.2');
+
+      final lfm = ReflectGenerationConfig.tunedFor(mode: ReflectMode.text, modelFamily: 'LFM2.5', isCasualShort: true);
+      expect(lfm.temperature, 0.40);
+      expect(lfm.topP, 0.90);
+      expect(lfm.topK, 50);
+      expect(lfm.minP, 0.10);
+      expect(lfm.repeatLastN, 64);
+      expect(lfm.maxTokens, 72);
+
+      final qwen = ReflectGenerationConfig.tunedFor(mode: ReflectMode.text, modelFamily: 'Qwen3.5', isCodeMixedIndic: true);
+      expect(qwen.temperature, 0.78);
+      expect(qwen.topP, 0.88);
+      expect(qwen.topK, 30);
+      expect(qwen.presencePenalty, 0.20);
+      expect(qwen.frequencyPenalty, 0.0);
+      expect(qwen.repeatLastN, 64);
+    });
   });
 }

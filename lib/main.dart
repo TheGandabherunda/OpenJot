@@ -132,21 +132,20 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final hiveService = Get.find<HiveService>();
 
-    ThemeMode themeMode;
-    switch (hiveService.theme) {
-      case 'Light':
-        themeMode = ThemeMode.light;
-        break;
-      case 'Dark':
-        themeMode = ThemeMode.dark;
-        break;
-      default:
-        themeMode = ThemeMode.system;
-    }
-
     return ValueListenableBuilder<int>(
       valueListenable: hiveService.themeRevision,
       builder: (context, _, __) {
+        final ThemeMode themeMode;
+        switch (hiveService.theme) {
+          case 'Light':
+            themeMode = ThemeMode.light;
+            break;
+          case 'Dark':
+            themeMode = ThemeMode.dark;
+            break;
+          default:
+            themeMode = ThemeMode.system;
+        }
         return GetMaterialApp(
           title: 'OpenJot',
           debugShowCheckedModeBanner: false,

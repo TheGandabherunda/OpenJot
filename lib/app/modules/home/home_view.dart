@@ -18,6 +18,7 @@ import 'package:open_jot/app/modules/write_journal/quick_entry_bottom_sheet.dart
 import 'package:open_jot/app/modules/write_journal/write_journal_bottom_sheet.dart';
 
 import '../../core/constants.dart';
+import '../../core/open_reflect_strings.dart';
 import '../../core/services/shared_services.dart';
 import '../../core/theme.dart';
 import '../../core/translations/app_translations.dart';
@@ -481,6 +482,17 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
             colors: appThemeColors,
           ),
         ),
+        if (widget.controller.openReflectEnabled.value) ...[
+          PopupMenuDivider(height: 1, color: appThemeColors.grey6),
+          PopupMenuItem(
+            value: 'open_reflect',
+            child: _buildPopupMenuRow(
+              label: ReflectStrings.openReflect,
+              icon: Icons.assistant_outlined,
+              colors: appThemeColors,
+            ),
+          ),
+        ],
         PopupMenuDivider(height: 1, color: appThemeColors.grey6),
         PopupMenuItem(
           value: 'settings',
@@ -500,6 +512,8 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
         _handleInsights();
       } else if (value == 'reflections') {
         _handleReflections();
+      } else if (value == 'open_reflect') {
+        if (mounted) showOpenReflectSheet(this.context);
       } else if (value == 'settings') {
         _handleSettings();
       }
@@ -1223,7 +1237,7 @@ class _HomeScreenStackState extends State<_HomeScreenStack>
                         showCupertinoModalBottomSheet(
                           context: innerContext,
                           expand: true,
-                          backgroundColor: null,
+                          backgroundColor: Colors.transparent,
                           bounce: true,
                           animationCurve: Curves.easeOutCubic,
                           duration: const Duration(milliseconds: 400),

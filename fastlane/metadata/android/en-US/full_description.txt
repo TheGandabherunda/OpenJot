@@ -7,7 +7,8 @@
   <li><b>🔒 Privacy First:</b> Your data stays on your device. Secure your journal with biometric authentication.</li>
   <li><b>📍 Location Tagging:</b> Remember where your memories happened with integrated maps.</li>
   <li><b>📂 Save entries as PDF:</b> Save your entries as PDF</li>
+  <li><b>✨ OpenReflect (Beta):</b> Optional, offline on-device AI reflective journaling guide powered by downloadable open-weight models via llama.cpp (SHA-256 verified, off by default, not a medical or emergency service), with temporary chats and built-in crisis support links.</li>
   <li><b>🎨 Beautiful UI:</b> A clean, distraction-free interface with a focus on typography and ease of use.</li>
 </ul>
 
-<p>OpenJot is completely offline and respects your privacy. No tracking, no cloud syncing, just you and your thoughts.</p>
+<p>OpenJot is offline-first and respects your privacy. No tracking, no cloud syncing, no accounts—just you and your thoughts. Network is used only when you open maps (OpenStreetMap) or opt in to download a local OpenReflect model from Hugging Face.</p>

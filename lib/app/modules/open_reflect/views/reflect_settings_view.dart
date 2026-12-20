@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
+import 'package:smooth_corner/smooth_corner.dart';
 
 import '../../../core/constants.dart';
 import '../../../core/open_reflect_strings.dart';
@@ -9,9 +10,12 @@ import '../../../core/widgets/app_alert_dialog.dart';
 import '../../../utils/custom_toast.dart';
 import '../../settings/widgets/grouped_settings_components.dart';
 import '../controllers/reflect_settings_controller.dart';
+import '../widgets/chat_dashed_icon.dart';
+import '../widgets/reflect_palette.dart';
 
 /// OpenReflect's own settings, inside the sheet. Uses the same grouped
-/// components as the main Settings screen.
+/// components as the main Settings screen, without inline footer clutter;
+/// details live in [showInfoSheet] opened from the header info button.
 class ReflectSettingsView extends StatelessWidget {
   final ReflectSettingsController settings;
   final VoidCallback onOpenModels;
@@ -21,6 +25,130 @@ class ReflectSettingsView extends StatelessWidget {
     required this.settings,
     required this.onOpenModels,
   });
+
+  static Future<void> showInfoSheet(BuildContext context) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: ReflectPalette.modalTransparent,
+      shape: SmoothRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
+        smoothness: 0.8,
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: (_) => Builder(
+        builder: (sheetContext) {
+          final c = ReflectPalette.of(sheetContext);
+          final hive =
+              Get.isRegistered<HiveService>() ? Get.find<HiveService>() : null;
+          final palette = GroupedSettingsPalette.resolve(
+            sheetContext,
+            isPitchBlack: hive?.pitchBlack ?? false,
+            usePurpleTint: hive?.purpleTint ?? true,
+          );
+          return Material(
+            color: c.background,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16.w,
+                10.h,
+                16.w,
+                24.h + MediaQuery.viewPaddingOf(sheetContext).bottom,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36.w,
+                        height: 4.h,
+                        margin: EdgeInsets.only(bottom: 12.h),
+                        decoration: BoxDecoration(
+                          color: c.divider,
+                          borderRadius: BorderRadius.circular(2.r),
+                        ),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        Material(
+                          color: c.badgeFill,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            onTap: () => Navigator.of(sheetContext).pop(),
+                            customBorder: const CircleBorder(),
+                            child: SizedBox(
+                              width: 36.w,
+                              height: 36.w,
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 19.sp,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            ReflectStrings.reflectSettings.tr,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: AppConstants.font,
+                              fontSize: 17.sp,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 36.w),
+                      ],
+                    ),
+                    SizedBox(height: 16.h),
+                    SettingsInfoCard(
+                      palette: palette,
+                      icon: Icons.auto_awesome_rounded,
+                      title: ReflectStrings.moodOrganization.tr,
+                      body: ReflectStrings.moodOrganizationSubtitle.tr,
+                    ),
+                    SizedBox(height: 10.h),
+                    SettingsInfoCard(
+                      palette: palette,
+                      icon: Icons.chat_bubble_outline_rounded,
+                      iconWidget:
+                          ChatDashedIcon(size: 17.sp, color: palette.badgeIcon),
+                      title: ReflectStrings.defaultTemporary.tr,
+                      body: ReflectStrings.temporaryChatHint.tr,
+                    ),
+                    SizedBox(height: 10.h),
+                    SettingsInfoCard(
+                      palette: palette,
+                      icon: Icons.person_rounded,
+                      title: ReflectStrings.trustedContact.tr,
+                      body: ReflectStrings.trustedContactSubtitle.tr,
+                    ),
+                    SizedBox(height: 10.h),
+                    SettingsInfoCard(
+                      palette: palette,
+                      icon: Icons.lock_outline_rounded,
+                      title: ReflectStrings.privacyTitle.tr,
+                      body:
+                          '${ReflectStrings.privacyBody.tr}\n\n${ReflectStrings.aiDisclosure.tr}',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   Future<void> _confirmDeleteAll(BuildContext context) async {
     final ok = await showAppAlertDialog<bool>(
@@ -46,16 +174,14 @@ class ReflectSettingsView extends StatelessWidget {
   }
 
   Future<void> _editTrustedContact(BuildContext context) async {
-    final input = TextEditingController(text: settings.trustedContact.value ?? '');
+    var current = settings.trustedContact.value ?? '';
     final saved = await showAppAlertDialog<String?>(
       context: context,
       title: ReflectStrings.trustedContact.tr,
       message: ReflectStrings.trustedContactSubtitle.tr,
-      content: TextField(
-        controller: input,
-        autofocus: true,
-        keyboardType: TextInputType.phone,
-        decoration: InputDecoration(hintText: ReflectStrings.trustedContactHint.tr),
+      content: _TrustedContactField(
+        initialValue: current,
+        onChanged: (value) => current = value,
       ),
       actionsBuilder: (dialogContext) => <AppAlertAction>[
         AppAlertAction(
@@ -65,11 +191,10 @@ class ReflectSettingsView extends StatelessWidget {
         AppAlertAction(
           label: AppConstants.save.tr,
           isDefault: true,
-          onPressed: () => Navigator.of(dialogContext).pop(input.text),
+          onPressed: () => Navigator.of(dialogContext).pop(current),
         ),
       ],
     );
-    input.dispose();
     if (saved != null) await settings.setTrustedContact(saved);
   }
 
@@ -77,26 +202,165 @@ class ReflectSettingsView extends StatelessWidget {
     final dir = settings.directory.value;
     if (dir == null) return;
     final codes = dir.supportedIsoCodes.toList()
-      ..sort((a, b) => dir.forCountry(a).country.compareTo(dir.forCountry(b).country));
+      ..sort((a, b) =>
+          dir.forCountry(a).country.compareTo(dir.forCountry(b).country));
+    final selected = settings.regionOverride.value;
+
     final choice = await showModalBottomSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(ReflectStrings.automatic.tr),
-              trailing: settings.regionOverride.value == null ? const Icon(Icons.check_rounded) : null,
-              onTap: () => Navigator.of(sheetContext).pop(''),
-            ),
-            for (final code in codes)
-              ListTile(
-                title: Text(dir.forCountry(code).country),
-                trailing: settings.regionOverride.value == code ? const Icon(Icons.check_rounded) : null,
-                onTap: () => Navigator.of(sheetContext).pop(code),
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: ReflectPalette.modalTransparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.72,
+        child: Builder(
+          builder: (sheetContext) {
+            final c = ReflectPalette.of(sheetContext);
+            final hive = Get.isRegistered<HiveService>()
+                ? Get.find<HiveService>()
+                : null;
+            final palette = GroupedSettingsPalette.resolve(
+              sheetContext,
+              isPitchBlack: hive?.pitchBlack ?? false,
+              usePurpleTint: hive?.purpleTint ?? true,
+            );
+            return Material(
+              color: palette.sheetBackground,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 8.h),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 36.w,
+                          height: 4.h,
+                          margin: EdgeInsets.only(bottom: 12.h),
+                          decoration: BoxDecoration(
+                            color: c.divider,
+                            borderRadius: BorderRadius.circular(2.r),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Material(
+                              color: c.badgeFill,
+                              shape: const CircleBorder(),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => Navigator.of(sheetContext).pop(),
+                                customBorder: const CircleBorder(),
+                                child: SizedBox(
+                                  width: 36.w,
+                                  height: 36.w,
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 19.sp,
+                                    color: c.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text(
+                                ReflectStrings.helplineRegion.tr,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: AppConstants.font,
+                                  fontSize: 17.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                            SizedBox(width: 36.w),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView(
+                      padding: EdgeInsets.fromLTRB(
+                        16.w,
+                        8.h,
+                        16.w,
+                        24.h + MediaQuery.viewPaddingOf(sheetContext).bottom,
+                      ),
+                      children: [
+                        GroupedSettingsSection(
+                          palette: palette,
+                          children: [
+                            GroupedSettingsRow(
+                              title: ReflectStrings.automatic.tr,
+                              icon: Icons.public_rounded,
+                              palette: palette,
+                              showChevron: false,
+                              trailing: selected == null
+                                  ? Icon(Icons.check_rounded,
+                                      color: c.accent, size: 20.sp)
+                                  : null,
+                              onTap: () => Navigator.of(sheetContext).pop(''),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: 14.h),
+                        GroupedSettingsSection(
+                          palette: palette,
+                          children: [
+                            for (final code in codes)
+                              InkWell(
+                                onTap: () =>
+                                    Navigator.of(sheetContext).pop(code),
+                                splashColor: palette.cardHighlight,
+                                highlightColor: palette.cardHighlight,
+                                child: Padding(
+                                  padding: EdgeInsetsDirectional.fromSTEB(
+                                    16.w,
+                                    13.h,
+                                    16.w,
+                                    13.h,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          dir.forCountry(code).country,
+                                          style: TextStyle(
+                                            fontFamily: AppConstants.font,
+                                            fontSize: 15.sp,
+                                            fontWeight: selected == code
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                            color: palette.primaryText,
+                                          ),
+                                        ),
+                                      ),
+                                      if (selected == code)
+                                        Icon(
+                                          Icons.check_rounded,
+                                          color: c.accent,
+                                          size: 20.sp,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -128,7 +392,6 @@ class ReflectSettingsView extends StatelessWidget {
         children: [
           GroupedSettingsSection(
             palette: palette,
-            footer: ReflectStrings.moodOrganizationSubtitle.tr,
             children: [
               GroupedSettingsToggleRow(
                 title: ReflectStrings.moodOrganization.tr,
@@ -139,7 +402,8 @@ class ReflectSettingsView extends StatelessWidget {
               ),
               GroupedSettingsToggleRow(
                 title: ReflectStrings.defaultTemporary.tr,
-                icon: Icons.timer_outlined,
+                icon: Icons.chat_bubble_outline_rounded,
+                iconWidget: ChatDashedIcon(size: 17.sp, color: palette.badgeIcon),
                 palette: palette,
                 value: settings.defaultTemporary.value,
                 onChanged: settings.setDefaultTemporary,
@@ -153,7 +417,7 @@ class ReflectSettingsView extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: 22.h),
+          SizedBox(height: 18.h),
           GroupedSettingsSection(
             palette: palette,
             children: [
@@ -177,10 +441,9 @@ class ReflectSettingsView extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: 22.h),
+          SizedBox(height: 18.h),
           GroupedSettingsSection(
             palette: palette,
-            footer: ReflectStrings.trustedContactSubtitle.tr,
             children: [
               GroupedSettingsRow(
                 title: ReflectStrings.helplineRegion.tr,
@@ -198,10 +461,9 @@ class ReflectSettingsView extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: 22.h),
+          SizedBox(height: 18.h),
           GroupedSettingsSection(
             palette: palette,
-            footer: ReflectStrings.privacyBody.tr,
             children: [
               GroupedSettingsRow(
                 title: ReflectStrings.modelsAndVoices.tr,
@@ -214,5 +476,40 @@ class ReflectSettingsView extends StatelessWidget {
         ],
       );
     });
+  }
+}
+
+class _TrustedContactField extends StatefulWidget {
+  final String initialValue;
+  final ValueChanged<String> onChanged;
+
+  const _TrustedContactField({
+    required this.initialValue,
+    required this.onChanged,
+  });
+
+  @override
+  State<_TrustedContactField> createState() => _TrustedContactFieldState();
+}
+
+class _TrustedContactFieldState extends State<_TrustedContactField> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      autofocus: true,
+      keyboardType: TextInputType.phone,
+      onChanged: widget.onChanged,
+      decoration: InputDecoration(hintText: ReflectStrings.trustedContactHint.tr),
+    );
   }
 }

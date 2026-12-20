@@ -91,6 +91,7 @@ void main() {
     final original = sessionFixture('s1', mood: 'Reflective').copyWith(
       crisisLocked: true,
       moodClassifiedAtUserTurns: 4,
+      titleSummarizedAtUserTurns: 2,
       messages: <ReflectChatMessage>[
         ReflectChatMessage(
           id: 'm1',
@@ -110,6 +111,7 @@ void main() {
     expect(got.moodTag, 'Reflective');
     expect(got.crisisLocked, isTrue);
     expect(got.moodClassifiedAtUserTurns, 4);
+    expect(got.titleSummarizedAtUserTurns, 2);
     expect(got.updatedAt, original.updatedAt);
     expect(got.messages.single.role, ReflectRole.support);
     expect(got.messages.single.crisisTrack, 1);

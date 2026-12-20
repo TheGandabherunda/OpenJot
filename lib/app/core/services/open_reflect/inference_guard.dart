@@ -47,7 +47,24 @@ class ReflectChatFormat {
   /// Qwen3 / ChatML:
   /// `<|im_start|>role\ncontent<|im_end|>\n` … `<|im_start|>assistant\n`
   /// followed by the empty think block.
-  static String chatml(List<ReflectPromptMessage> messages) {
+  static String chatml(List<ReflectPromptMessage> messages) =>
+      '${_chatmlPrefix(messages)}${imStart}assistant\n$qwenNoThinkPrefill';
+
+  /// Qwen3.5 (hybrid Gated DeltaNet): keeps `<think>\n\n</think>\n\n` on every
+  /// assistant turn so multi-turn prompts stay a strict prefix of the cached
+  /// KV + recurrent state without forcing full state resets.
+  static String chatmlKv(List<ReflectPromptMessage> messages) =>
+      '${_chatmlKvPrefix(messages)}${imStart}assistant\n$qwenNoThinkPrefill';
+
+  /// Standard non-thinking ChatML (LFM2.5 / Qwen2.5): no `<think>` blocks.
+  static String chatmlPlain(List<ReflectPromptMessage> messages) =>
+      '${_chatmlPrefix(messages)}${imStart}assistant\n';
+
+  /// Llama 3. The tokenizer adds `<|begin_of_text|>` itself.
+  static String llama3(List<ReflectPromptMessage> messages) =>
+      '${_llama3Prefix(messages)}<|start_header_id|>assistant<|end_header_id|>\n\n';
+
+  static String _chatmlPrefix(List<ReflectPromptMessage> messages) {
     final b = StringBuffer();
     for (final m in messages) {
       b
@@ -58,26 +75,52 @@ class ReflectChatFormat {
         ..write(imEnd)
         ..write('\n');
     }
-    b
-      ..write(imStart)
-      ..write('assistant\n')
-      ..write(qwenNoThinkPrefill);
     return b.toString();
   }
 
-  /// Llama 3. The tokenizer adds `<|begin_of_text|>` itself.
-  static String llama3(List<ReflectPromptMessage> messages) {
+  static String _chatmlKvPrefix(List<ReflectPromptMessage> messages) {
+    final b = StringBuffer();
+    for (final m in messages) {
+      b
+        ..write(imStart)
+        ..write(m.role)
+        ..write('\n');
+      if (m.role == 'assistant') {
+        b.write(qwenNoThinkPrefill);
+      }
+      b
+        ..write(_safe(m.content))
+        ..write(imEnd)
+        ..write('\n');
+    }
+    return b.toString();
+  }
+
+  static String _llama3Prefix(List<ReflectPromptMessage> messages) {
     final b = StringBuffer();
     for (final m in messages) {
       b.write('<|start_header_id|>${m.role}<|end_header_id|>\n\n'
           '${_safe(m.content)}<|eot_id|>');
     }
-    b.write('<|start_header_id|>assistant<|end_header_id|>\n\n');
     return b.toString();
   }
 
+  /// Serializes only complete [messages] without appending an assistant
+  /// generation header, for KV-cache system-prompt warm-up.
+  static String prefixOnly(List<ReflectPromptMessage> messages, String? template) =>
+      switch (template) {
+        'llama3' => _llama3Prefix(messages),
+        'chatml_kv' => _chatmlKvPrefix(messages),
+        _ => _chatmlPrefix(messages),
+      };
+
   static String build(List<ReflectPromptMessage> messages, String? template) =>
-      template == 'llama3' ? llama3(messages) : chatml(messages);
+      switch (template) {
+        'llama3' => llama3(messages),
+        'chatml_kv' => chatmlKv(messages),
+        'chatml_plain' => chatmlPlain(messages),
+        _ => chatml(messages),
+      };
 }
 
 /// Wraps the raw token stream from the native engine:

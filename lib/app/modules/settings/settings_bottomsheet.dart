@@ -62,108 +62,111 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
   }
 
   void _showImportOptionsBottomSheet() {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isPitchBlack = controller.pitchBlack.value;
-    final palette = GroupedSettingsPalette.resolve(
-      context,
-      isPitchBlack: isPitchBlack,
-      usePurpleTint: controller.purpleTint.value,
-    );
-
     showCupertinoModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       expand: true,
-      builder: (context) => SafeArea(
+      builder: (_) => SafeArea(
         bottom: false,
-        child: Scaffold(
-          backgroundColor: palette.sheetBackground,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            surfaceTintColor: Colors.transparent,
-            centerTitle: true,
-            leading: _buildCircularCloseButton(
-              palette: palette,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: Text(
-              AppConstants.importFromAnotherApp.tr,
-              style: TextStyle(
-                color: palette.primaryText,
-                fontSize: 17.sp,
-                fontWeight: FontWeight.w600,
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
+        child: Builder(
+          builder: (modalContext) => Obx(() {
+            final appThemeColors = AppTheme.colorsOf(modalContext);
+            final isDark = Theme.of(modalContext).brightness == Brightness.dark;
+            final palette = GroupedSettingsPalette.resolve(
+              modalContext,
+              isPitchBlack: controller.pitchBlack.value,
+              usePurpleTint: controller.purpleTint.value,
+            );
+            return Scaffold(
+              backgroundColor: palette.sheetBackground,
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                surfaceTintColor: Colors.transparent,
+                centerTitle: true,
+                leading: _buildCircularCloseButton(
+                  palette: palette,
+                  onPressed: () => Navigator.of(modalContext).pop(),
+                ),
+                title: Text(
+                  AppConstants.importFromAnotherApp.tr,
+                  style: TextStyle(
+                    color: palette.primaryText,
+                    fontSize: 17.sp,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: AppConstants.font,
+                    letterSpacing: -0.2,
+                  ),
+                ),
               ),
-            ),
-          ),
-          body: Padding(
-            padding: EdgeInsets.symmetric(vertical: 20.h, horizontal: 20.w),
-            child: Column(
-              children: <Widget>[
-                GridView.count(
-                  shrinkWrap: true,
-                  crossAxisCount: 3,
-                  mainAxisSpacing: 16.h,
-                  crossAxisSpacing: 16.w,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    _buildImportGridItem(
-                      title: 'Daily You',
-                      icon: Icons.folder_zip_rounded,
-                      palette: palette,
-                      isDark: isDark,
-                      onTap: () {
-                        Navigator.pop(context);
-                        controller.importFromDailyYou();
-                      },
+              body: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20.h, horizontal: 20.w),
+                child: Column(
+                  children: <Widget>[
+                    GridView.count(
+                      shrinkWrap: true,
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 16.h,
+                      crossAxisSpacing: 16.w,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        _buildImportGridItem(
+                          title: 'Daily You',
+                          icon: Icons.folder_zip_rounded,
+                          palette: palette,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.pop(modalContext);
+                            controller.importFromDailyYou();
+                          },
+                        ),
+                        _buildImportGridItem(
+                          title: AppConstants.askSupport.tr,
+                          icon: Icons.contact_support_rounded,
+                          palette: palette,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.pop(modalContext);
+                            controller.launchURL(
+                              'https://github.com/TheGandabherunda/OpenJot/discussions/15',
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                    _buildImportGridItem(
-                      title: AppConstants.askSupport.tr,
-                      icon: Icons.contact_support_rounded,
-                      palette: palette,
-                      isDark: isDark,
-                      onTap: () {
-                        Navigator.pop(context);
-                        controller.launchURL(
-                          'https://github.com/TheGandabherunda/OpenJot/discussions/15',
-                        );
-                      },
+                    const Spacer(),
+                    Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 16.w, vertical: 24.h),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            color: appThemeColors.primary.withValues(alpha: 0.7),
+                            size: 20.w,
+                          ),
+                          SizedBox(width: 12.w),
+                          Expanded(
+                            child: Text(
+                              AppConstants.importSupportNote.tr,
+                              style: TextStyle(
+                                fontSize: 13.sp,
+                                color: palette.secondaryText,
+                                height: 1.4,
+                                fontFamily: AppConstants.font,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
-                const Spacer(),
-                Container(
-                  padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 24.h),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        color: appThemeColors.primary.withValues(alpha: 0.7),
-                        size: 20.w,
-                      ),
-                      SizedBox(width: 12.w),
-                      Expanded(
-                        child: Text(
-                          AppConstants.importSupportNote.tr,
-                          style: TextStyle(
-                            fontSize: 13.sp,
-                            color: palette.secondaryText,
-                            height: 1.4,
-                            fontFamily: AppConstants.font,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          }),
         ),
       ),
     );
@@ -469,22 +472,53 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
               ),
               SizedBox(height: 22.h),
 
-              // OpenReflect: the only OpenReflect control in main Settings.
+              // OpenReflect: opens an activation sheet to enable or disable.
               Obx(
                 () => GroupedSettingsSection(
                   palette: palette,
                   children: [
-                    GroupedSettingsToggleRow(
-                      title: ReflectStrings.enableOpenReflect.tr,
+                    GroupedSettingsRow(
+                      title: ReflectStrings.openReflect,
+                      titleBadge: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 7.w,
+                          vertical: 2.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.badgeFill,
+                          borderRadius: BorderRadius.circular(999.r),
+                        ),
+                        child: Text(
+                          'Beta',
+                          style: TextStyle(
+                            fontFamily: AppConstants.font,
+                            fontSize: 10.5.sp,
+                            fontWeight: FontWeight.w600,
+                            height: 1.2,
+                            color: palette.badgeIcon.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
                       subtitle: controller.openReflectSupported.value
-                          ? ReflectStrings.enableOpenReflectSubtitle.tr
+                          ? null
                           : ReflectStrings.openReflectUnsupported.tr,
-                      icon: Icons.self_improvement_rounded,
+                      icon: Icons.assistant_outlined,
                       palette: palette,
-                      value: controller.openReflectEnabled.value,
-                      onChanged: controller.openReflectSupported.value
-                          ? controller.toggleOpenReflect
-                          : (_) {},
+                      trailing: Text(
+                        controller.openReflectEnabled.value ? 'Enabled' : 'Disabled',
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          fontSize: 13.5.sp,
+                          fontWeight: FontWeight.w500,
+                          color: controller.openReflectEnabled.value
+                              ? palette.primary
+                              : palette.secondaryText,
+                        ),
+                      ),
+                      showChevron: controller.openReflectSupported.value,
+                      onTap: controller.openReflectSupported.value
+                          ? _showOpenReflectActivationSheet
+                          : null,
                     ),
                   ],
                 ),
@@ -660,6 +694,190 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                     fontWeight: FontWeight.w500,
                     fontFamily: AppConstants.font,
                   ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
+  void _showOpenReflectActivationSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic,
+        reverseDuration: Duration(milliseconds: 240),
+        reverseCurve: Curves.easeInCubic,
+      ),
+      builder: (_) => _OpenReflectActivationSheet(
+        currentlyEnabled: controller.openReflectEnabled.value,
+        onConfirm: (nextValue) => controller.toggleOpenReflect(nextValue),
+      ),
+    );
+  }
+}
+
+class _OpenReflectActivationSheet extends StatelessWidget {
+  final bool currentlyEnabled;
+  final ValueChanged<bool> onConfirm;
+
+  const _OpenReflectActivationSheet({
+    required this.currentlyEnabled,
+    required this.onConfirm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = Get.find<SettingsScreenController>();
+    final closeSize = 36.w.clamp(32.0, 42.0);
+
+    return Obx(() {
+      final palette = GroupedSettingsPalette.resolve(
+        context,
+        isPitchBlack: controller.pitchBlack.value,
+        usePurpleTint: controller.purpleTint.value,
+      );
+      final appColors = AppTheme.colorsOf(context);
+      final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
+      final nextEnabled = !currentlyEnabled;
+      final buttonBg = currentlyEnabled
+          ? Theme.of(context).colorScheme.error
+          : palette.primary;
+      final buttonFg = currentlyEnabled
+          ? Theme.of(context).colorScheme.onError
+          : appColors.onPrimary;
+
+      return Material(
+        color: palette.sheetBackground,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 20.h + bottomSafe),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36.w,
+                  height: 4.h,
+                  margin: EdgeInsets.only(bottom: 12.h),
+                  decoration: BoxDecoration(
+                    color: palette.divider,
+                    borderRadius: BorderRadius.circular(2.r),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Tooltip(
+                    message:
+                        MaterialLocalizations.of(context).closeButtonTooltip,
+                    child: Material(
+                      color: palette.badgeFill,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.of(context).pop();
+                        },
+                        customBorder: const CircleBorder(),
+                        child: SizedBox(
+                          width: closeSize,
+                          height: closeSize,
+                          child: Icon(
+                            Icons.close_rounded,
+                            color: palette.primaryText,
+                            size: 19.sp,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      ReflectStrings.openReflect,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 17.sp,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: palette.primaryText,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: closeSize),
+                ],
+              ),
+              SizedBox(height: 16.h),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SettingsInfoCard(
+                        palette: palette,
+                        icon: Icons.psychology_alt_outlined,
+                        title: 'On-device AI journaling guide',
+                        body:
+                            '${ReflectStrings.aiDisclosure.tr} Designed for adult personal reflection (18+ recommended)—not a human, licensed professional, medical advice, or emergency care.',
+                      ),
+                      SizedBox(height: 10.h),
+                      SettingsInfoCard(
+                        palette: palette,
+                        icon: Icons.lock_outline_rounded,
+                        title: ReflectStrings.privacyTitle.tr,
+                        body: ReflectStrings.privacyBody.tr,
+                      ),
+                      SizedBox(height: 10.h),
+                      SettingsInfoCard(
+                        palette: palette,
+                        icon: Icons.touch_app_outlined,
+                        title: 'How to open OpenReflect',
+                        body:
+                            'Once enabled, open OpenReflect from the Home menu or by holding the + button.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: 18.h),
+              FilledButton(
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  onConfirm(nextEnabled);
+                  Navigator.of(context).pop();
+                },
+                style: FilledButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: buttonBg,
+                  foregroundColor: buttonFg,
+                  minimumSize: Size(double.infinity, 50.h),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18.r),
+                  ),
+                  textStyle: TextStyle(
+                    fontFamily: AppConstants.font,
+                    fontSize: 15.5.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: Text(
+                  currentlyEnabled
+                      ? 'Disable OpenReflect'
+                      : 'Enable OpenReflect',
                 ),
               ),
             ],

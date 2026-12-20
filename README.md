@@ -41,6 +41,7 @@ Everything you write, attach, and record stays strictly on your device—with op
 - **Strong On-Device Security** – Encrypt your local Hive database with **AES-256-GCM**, derive keys via **PBKDF2-HMAC-SHA256**, enable biometric quick-unlock or PIN app lock, and export/restore password-protected `.openjot` backups.
 - **PDF Export & Migration** – Export journal entries to clean PDF files and import existing journals from **Daily You**.
 - **Themes & 55 Languages** – Light, Dark, and Pitch Black modes alongside **55 bundled languages** with full **RTL** layout support.
+- **OpenReflect (Beta)** – Optional, offline on-device AI reflective journaling guide powered by `llama.cpp` with on-demand, SHA-256-verified models from Hugging Face (off by default, temporary chats, relevance-gated journal awareness, and built-in regional crisis support links).
 
 ---
 
@@ -69,6 +70,7 @@ OpenJot enforces a **strict no-data-collection policy**:
 
 - Your journal entries, media attachments, encryption keys, and preferences remain **exclusively on your device**.
 - No user accounts, cloud sync servers, analytics SDKs, or ad trackers.
+- Network access is used solely when you open map views/place search (OpenStreetMap) or opt in to download a local OpenReflect model from Hugging Face.
 - Read the full [Privacy Policy](docs/privacy_policy.html).
 
 ---
@@ -83,6 +85,7 @@ OpenJot enforces a **strict no-data-collection policy**:
 | **Security & Crypto** | `pointycastle` (AES-256-GCM & PBKDF2-HMAC-SHA256), `flutter_secure_storage`, `local_auth` |
 | **Editor & Export** | `flutter_quill`, `markdown_quill`, `pdf`, `printing` |
 | **Maps & Media** | `flutter_map`, `latlong2` (OpenStreetMap), `camera`, `photo_manager`, `record`, `audioplayers`, `video_player` |
+| **Optional On-Device AI** | `llama_flutter_android` (`llama.cpp`), `background_downloader`, `crypto` (SHA-256 verification), `flutter_tts` |
 
 ---
 
@@ -119,6 +122,6 @@ This project is licensed under the [Apache License 2.0](LICENSE.txt).
 
 ## Credits
 
-Built with **Flutter, GetX, Hive, PointyCastle, flutter_quill, flutter_map**, and the open-source community.  
-Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.  
+Built with **Flutter, GetX, Hive, PointyCastle, flutter_quill, flutter_map, llama.cpp**, and the open-source community.  
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Optional OpenReflect model weights downloaded from Hugging Face remain under their respective licenses (Apache-2.0, LFM Open 1.0, or Llama 3.2 Community License — Built with Llama).  
 Made with care to protect your privacy.

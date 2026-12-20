@@ -35,9 +35,13 @@ class ReflectSupportCard extends StatelessWidget {
 
   bool get _harmToOthers => track == CrisisTrack.harmToOthers;
 
-  /// Any risk to others puts emergency services first.
+  bool get _medicalEmergency => track == CrisisTrack.medicalEmergency;
+
+  /// Any risk to others or acute medical emergency puts emergency services first.
   bool get _emergencyFirst =>
-      track == CrisisTrack.harmToOthers || track == CrisisTrack.both;
+      track == CrisisTrack.harmToOthers ||
+      track == CrisisTrack.both ||
+      track == CrisisTrack.medicalEmergency;
 
   Future<void> _dial(String tel, String display) async {
     final opened = await CrisisDialer.dial(tel, display);
@@ -79,11 +83,20 @@ class ReflectSupportCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.favorite_rounded, color: c.accent, size: 22.sp),
+                Icon(
+                  _medicalEmergency
+                      ? Icons.emergency_rounded
+                      : Icons.favorite_rounded,
+                  color: c.accent,
+                  size: 22.sp,
+                ),
                 SizedBox(width: 10.w),
                 Expanded(
                   child: Text(
-                    ReflectStrings.supportTitle.tr,
+                    (_medicalEmergency
+                            ? ReflectStrings.medicalSupportTitle
+                            : ReflectStrings.supportTitle)
+                        .tr,
                     style: bodyStyle.copyWith(
                       fontSize: 17.sp,
                       fontWeight: FontWeight.w600,
@@ -94,9 +107,11 @@ class ReflectSupportCard extends StatelessWidget {
             ),
             SizedBox(height: 12.h),
             Text(
-              (_harmToOthers
-                      ? ReflectStrings.supportOthersText
-                      : ReflectStrings.supportSelfText)
+              (_medicalEmergency
+                      ? ReflectStrings.supportMedicalText
+                      : (_harmToOthers
+                          ? ReflectStrings.supportOthersText
+                          : ReflectStrings.supportSelfText))
                   .tr,
               style: bodyStyle,
             ),
@@ -114,6 +129,14 @@ class ReflectSupportCard extends StatelessWidget {
                 icon: Icons.people_alt_rounded,
                 text: ReflectStrings.reachTrustedPerson.tr,
               ),
+            if (_emergencyFirst)
+              _ActionRow(
+                icon: Icons.emergency_rounded,
+                label: ReflectStrings.emergencyServices.tr,
+                detail: helplines.emergency.display,
+                emphasis: true,
+                onTap: () => _dial(helplines.emergency.tel, helplines.emergency.display),
+              ),
             for (final h in helplines.helplines)
               _ActionRow(
                 icon: Icons.call_rounded,
@@ -122,13 +145,14 @@ class ReflectSupportCard extends StatelessWidget {
                 emphasis: !_emergencyFirst && h == helplines.helplines.first,
                 onTap: () => _dial(h.tel, h.display),
               ),
-            _ActionRow(
-              icon: Icons.emergency_rounded,
-              label: ReflectStrings.emergencyServices.tr,
-              detail: helplines.emergency.display,
-              emphasis: _emergencyFirst,
-              onTap: () => _dial(helplines.emergency.tel, helplines.emergency.display),
-            ),
+            if (!_emergencyFirst)
+              _ActionRow(
+                icon: Icons.emergency_rounded,
+                label: ReflectStrings.emergencyServices.tr,
+                detail: helplines.emergency.display,
+                emphasis: false,
+                onTap: () => _dial(helplines.emergency.tel, helplines.emergency.display),
+              ),
             if (helplines.isFallback) ...[
               _InfoRow(icon: Icons.info_outline_rounded, text: ReflectStrings.helplineFallbackNote.tr),
               _ActionRow(

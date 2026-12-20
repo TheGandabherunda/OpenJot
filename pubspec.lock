@@ -1000,10 +1000,9 @@ packages:
   llama_flutter_android:
     dependency: "direct main"
     description:
-      name: llama_flutter_android
-      sha256: "7f31b242a8a19ad2ee3a7cbf1ed4ac3bb17c19d4e360d19ae1ea24bdd86f5b05"
-      url: "https://pub.dev"
-    source: hosted
+      path: "packages/llama_flutter_android"
+      relative: true
+    source: path
     version: "0.2.6"
   local_auth:
     dependency: "direct main"

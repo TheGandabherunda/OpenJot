@@ -95,6 +95,7 @@ class _AboutScreenState extends State<AboutScreen> {
       AppConstants.aboutFeature5.tr,
       'Protect journals locally with AES-256-GCM encryption, biometric lock, and encrypted .openjot backups.',
       'Explore calendar stats, mood trends, On This Day memories, PDF export, and 55 languages with full RTL support.',
+      'OpenReflect (Beta): optional offline AI reflective journaling guide with on-demand local models, private journal awareness, and built-in crisis support links.',
     ];
 
     return SettingsDetailScaffold(
@@ -185,6 +186,14 @@ class _AboutScreenState extends State<AboutScreen> {
           icon: Icons.lock_outline_rounded,
           title: AppConstants.dataPrivacy.tr,
           body: AppConstants.dataPrivacyDesc.tr,
+        ),
+        SizedBox(height: 14.h),
+        SettingsInfoCard(
+          palette: palette,
+          icon: Icons.assistant_outlined,
+          title: 'OpenReflect (Beta) & Local Models',
+          body:
+              'On-device inference runs via llama.cpp (through llama_flutter_android). No AI model weights are bundled in the APK—if you enable OpenReflect, optional quantized models are downloaded directly from Hugging Face over HTTPS with SHA-256 verification and remain under their respective licenses (Apache-2.0, LFM Open 1.0, or Llama 3.2 Community License — Built with Llama).',
         ),
         SizedBox(height: 14.h),
         GroupedSettingsSection(

@@ -347,11 +347,6 @@ Future<SelectedLocation?> showLocationPickerModal(
   BuildContext context, {
   LatLng? initialLocation,
 }) async {
-  final colors = AppTheme.colorsOf(context);
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final isPitchBlack = Get.find<HiveService>().pitchBlack;
-  final sheetColor =
-      isPitchBlack ? (isDark ? Colors.black : Colors.white) : colors.grey6;
   final scrollController = ScrollController();
 
   final picked = await showCupertinoModalBottomSheet<SelectedLocation>(
@@ -360,40 +355,49 @@ Future<SelectedLocation?> showLocationPickerModal(
     backgroundColor: Colors.transparent,
     builder: (modalContext) => SafeArea(
       bottom: false,
-      child: Scaffold(
-        backgroundColor: sheetColor,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          centerTitle: true,
-          leading: IconButton(
-            icon: Icon(Icons.close_rounded, color: colors.grey10),
-            onPressed: () => Navigator.of(modalContext).pop(),
-          ),
-          title: Text(
-            AppConstants.location.tr,
-            style: TextStyle(
-              color: colors.grey10,
-              fontSize: 17.sp,
-              fontWeight: FontWeight.w600,
-              fontFamily: AppConstants.font,
-              letterSpacing: -0.2,
+      child: Builder(
+        builder: (themedContext) {
+          final colors = AppTheme.colorsOf(themedContext);
+          final isDark = Theme.of(themedContext).brightness == Brightness.dark;
+          final isPitchBlack = Get.find<HiveService>().pitchBlack;
+          final sheetColor =
+              isPitchBlack ? (isDark ? Colors.black : Colors.white) : colors.grey6;
+          return Scaffold(
+            backgroundColor: sheetColor,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              surfaceTintColor: Colors.transparent,
+              centerTitle: true,
+              leading: IconButton(
+                icon: Icon(Icons.close_rounded, color: colors.grey10),
+                onPressed: () => Navigator.of(themedContext).pop(),
+              ),
+              title: Text(
+                AppConstants.location.tr,
+                style: TextStyle(
+                  color: colors.grey10,
+                  fontSize: 17.sp,
+                  fontWeight: FontWeight.w600,
+                  fontFamily: AppConstants.font,
+                  letterSpacing: -0.2,
+                ),
+              ),
             ),
-          ),
-        ),
-        body: LocationMapView(
-          scrollController: scrollController,
-          initialLocation: initialLocation,
-          onLocationSelected: (coords) {
-            final link =
-                'geo:${coords.latitude},${coords.longitude}?q=${coords.latitude},${coords.longitude}';
-            Navigator.of(modalContext).pop(
-              SelectedLocation(coordinates: coords, link: link),
-            );
-          },
-        ),
+            body: LocationMapView(
+              scrollController: scrollController,
+              initialLocation: initialLocation,
+              onLocationSelected: (coords) {
+                final link =
+                    'geo:${coords.latitude},${coords.longitude}?q=${coords.latitude},${coords.longitude}';
+                Navigator.of(themedContext).pop(
+                  SelectedLocation(coordinates: coords, link: link),
+                );
+              },
+            ),
+          );
+        },
       ),
     ),
   );
@@ -408,11 +412,6 @@ Future<int?> showMoodPickerModal(
   BuildContext context, {
   int? initialMoodIndex,
 }) async {
-  final colors = AppTheme.colorsOf(context);
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final isPitchBlack = Get.find<HiveService>().pitchBlack;
-  final sheetColor =
-      isPitchBlack ? (isDark ? Colors.black : Colors.white) : colors.grey6;
   final scrollController = ScrollController();
   int selectedMood = initialMoodIndex ?? 3;
 
@@ -422,55 +421,64 @@ Future<int?> showMoodPickerModal(
     backgroundColor: Colors.transparent,
     builder: (modalContext) => SafeArea(
       bottom: false,
-      child: Scaffold(
-        backgroundColor: sheetColor,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          surfaceTintColor: Colors.transparent,
-          centerTitle: true,
-          leading: IconButton(
-            icon: Icon(Icons.close_rounded, color: colors.grey10),
-            onPressed: () => Navigator.of(modalContext).pop(),
-          ),
-          title: Text(
-            AppConstants.stateOfMind.tr,
-            style: TextStyle(
-              color: colors.grey10,
-              fontSize: 17.sp,
-              fontWeight: FontWeight.w600,
-              fontFamily: AppConstants.font,
-              letterSpacing: -0.2,
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(modalContext).pop(selectedMood),
-              child: Text(
-                AppConstants.done.tr,
+      child: Builder(
+        builder: (themedContext) {
+          final colors = AppTheme.colorsOf(themedContext);
+          final isDark = Theme.of(themedContext).brightness == Brightness.dark;
+          final isPitchBlack = Get.find<HiveService>().pitchBlack;
+          final sheetColor =
+              isPitchBlack ? (isDark ? Colors.black : Colors.white) : colors.grey6;
+          return Scaffold(
+            backgroundColor: sheetColor,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              surfaceTintColor: Colors.transparent,
+              centerTitle: true,
+              leading: IconButton(
+                icon: Icon(Icons.close_rounded, color: colors.grey10),
+                onPressed: () => Navigator.of(themedContext).pop(),
+              ),
+              title: Text(
+                AppConstants.stateOfMind.tr,
                 style: TextStyle(
-                  color: colors.primary,
+                  color: colors.grey10,
+                  fontSize: 17.sp,
+                  fontWeight: FontWeight.w600,
                   fontFamily: AppConstants.font,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 16.sp,
+                  letterSpacing: -0.2,
                 ),
               ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(themedContext).pop(selectedMood),
+                  child: Text(
+                    AppConstants.done.tr,
+                    style: TextStyle(
+                      color: colors.primary,
+                      fontFamily: AppConstants.font,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 16.sp,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-        body: MoodSelectorView(
-          scrollController: scrollController,
-          initialMoodIndex: initialMoodIndex,
-          isPitchBlack: isPitchBlack,
-          onMoodChanged: (index) {
-            if (index != null) {
-              selectedMood = index;
-            } else {
-              Navigator.of(modalContext).pop();
-            }
-          },
-        ),
+            body: MoodSelectorView(
+              scrollController: scrollController,
+              initialMoodIndex: initialMoodIndex,
+              isPitchBlack: isPitchBlack,
+              onMoodChanged: (index) {
+                if (index != null) {
+                  selectedMood = index;
+                } else {
+                  Navigator.of(themedContext).pop();
+                }
+              },
+            ),
+          );
+        },
       ),
     ),
   );

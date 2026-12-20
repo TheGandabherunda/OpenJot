@@ -4,6 +4,8 @@ import 'package:get/get.dart';
 
 import '../../core/models/reflect_chat.dart';
 import '../../core/services/hive_service.dart';
+import '../../core/services/open_reflect/chat_title_generator.dart';
+import '../../core/services/open_reflect/journal_context_service.dart';
 import '../../core/services/open_reflect/llama_engine.dart';
 import '../../core/services/open_reflect/llm_engine.dart';
 import '../../core/services/open_reflect/model_catalog.dart';
@@ -73,6 +75,14 @@ class OpenReflectBinding {
     }
     final history = Get.find<ChatHistoryController>();
 
+    if (!Get.isRegistered<ReflectSettingsController>()) {
+      Get.put<ReflectSettingsController>(
+        ReflectSettingsController(hive: hive, history: history),
+        permanent: true,
+      );
+    }
+    final settings = Get.find<ReflectSettingsController>();
+
     if (!Get.isRegistered<OpenReflectController>()) {
       Get.put<OpenReflectController>(
         OpenReflectController(
@@ -81,20 +91,21 @@ class OpenReflectBinding {
           defaultTemporary: () => hive.openReflectDefaultTemporary,
           useCompactPrompt: () => models.selected?.isSmall ?? false,
           prepareModel: models.ensureLoaded,
-          onPersistentTurn: (session) => unawaited(_afterTurn(session, engine, repository, history)),
+          countryName: () {
+            final country = settings.helplines.country.trim();
+            return country.isEmpty ? null : country;
+          },
+          journalEntries: () => hive.isJournalsBoxOpen
+              ? ReflectJournalRetriever.fromEntries(hive.journalsBox.values)
+              : const <ReflectJournalSnippet>[],
+          onReplyFinished: (session, {required temporary}) => unawaited(
+            _enqueueAfterTurn(session, temporary, engine, repository, history),
+          ),
         ),
         permanent: true,
       );
     }
     final chat = Get.find<OpenReflectController>();
-
-    if (!Get.isRegistered<ReflectSettingsController>()) {
-      Get.put<ReflectSettingsController>(
-        ReflectSettingsController(hive: hive, history: history),
-        permanent: true,
-      );
-    }
-    final settings = Get.find<ReflectSettingsController>();
 
     if (!Get.isRegistered<VoiceModeController>()) {
       Get.put<VoiceModeController>(
@@ -111,35 +122,144 @@ class OpenReflectBinding {
     history.refreshList();
   }
 
-  /// Mood tagging after a saved reply. Runs only while the model is still
-  /// loaded (never loads it just for this) and is skipped if a new reply has
-  /// started in the meantime.
+  static Future<void> _postTurnQueue = Future<void>.value();
+
+  static Future<void> _enqueueAfterTurn(
+    ReflectChatSession session,
+    bool temporary,
+    LlmEngine engine,
+    ReflectChatRepository repository,
+    ChatHistoryController history,
+  ) {
+    final next = _postTurnQueue.then(
+      (_) => _afterTurn(session, temporary, engine, repository, history),
+    );
+    _postTurnQueue = next.catchError((Object _) {});
+    return next;
+  }
+
+  /// Post-reply background metadata: chat summary title (both saved and
+  /// in-memory temporary chats) and optional mood tagging (saved chats only).
+  /// Runs only while the model is still loaded and merges results onto the
+  /// latest session state so concurrent messages are never overwritten.
   static Future<void> _afterTurn(
     ReflectChatSession session,
+    bool temporary,
     LlmEngine engine,
     ReflectChatRepository repository,
     ChatHistoryController history,
   ) async {
-    history.refreshList();
-    if (!Get.isRegistered<HiveService>() ||
+    if (!temporary) history.refreshList();
+    if (!engine.isLoaded) return;
+
+    // Brief cooldown after generation so background metadata never piles onto
+    // peak CPU heat right as a user reply finishes.
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    if (!engine.isLoaded) return;
+
+    final chat = Get.isRegistered<OpenReflectController>()
+        ? Get.find<OpenReflectController>()
+        : null;
+    if (chat != null && chat.isGenerating.value) return;
+    final current = (chat != null &&
+                chat.isTemporary.value == temporary &&
+                chat.session.value?.id == session.id
+            ? chat.session.value
+            : null) ??
+        (!temporary ? repository.get(session.id) : null) ??
+        session;
+
+    if (ChatTitleGenerator.isDue(current)) {
+      try {
+        if (chat != null && chat.isGenerating.value) return;
+        final summarized = await ChatTitleGenerator.summarize(current, engine);
+        if (summarized != null) {
+          if (temporary) {
+            if (chat != null &&
+                chat.isTemporary.value &&
+                chat.session.value?.id == session.id) {
+              await chat.applySessionMetadata(
+                sessionId: session.id,
+                title: summarized.title,
+                titleSummarizedAtUserTurns: summarized.titleSummarizedAtUserTurns,
+              );
+            }
+          } else {
+            await _saveMetadata(
+              sessionId: session.id,
+              repository: repository,
+              chat: chat,
+              title: summarized.title,
+              titleSummarizedAtUserTurns: summarized.titleSummarizedAtUserTurns,
+            );
+            history.refreshList();
+          }
+        }
+      } catch (_) {
+        // Title generation is best-effort and never surfaces errors.
+      }
+    }
+
+    if (temporary ||
+        !Get.isRegistered<HiveService>() ||
         !Get.find<HiveService>().openReflectMoodOrganization ||
         !engine.isLoaded) {
       return;
     }
     try {
-      final updated = await MoodClassifier.classify(session, engine);
+      if (chat != null && chat.isGenerating.value) return;
+      final latest = (chat != null &&
+                  !chat.isTemporary.value &&
+                  chat.session.value?.id == session.id
+              ? chat.session.value
+              : null) ??
+          repository.get(session.id) ??
+          session;
+      final updated = await MoodClassifier.classify(latest, engine);
       if (updated == null) return;
-      await repository.save(updated);
-      if (Get.isRegistered<OpenReflectController>()) {
-        final chat = Get.find<OpenReflectController>();
-        if (chat.session.value?.id == updated.id && !chat.isGenerating.value) {
-          chat.session.value = updated;
-        }
-      }
+      await _saveMetadata(
+        sessionId: session.id,
+        repository: repository,
+        chat: chat,
+        moodTag: updated.moodTag,
+        moodClassifiedAtUserTurns: updated.moodClassifiedAtUserTurns,
+      );
       history.refreshList();
     } catch (_) {
       // Mood tags are optional; a failure here must never surface.
     }
+  }
+
+  static Future<void> _saveMetadata({
+    required String sessionId,
+    required ReflectChatRepository repository,
+    required OpenReflectController? chat,
+    String? title,
+    int? titleSummarizedAtUserTurns,
+    String? moodTag,
+    int? moodClassifiedAtUserTurns,
+  }) async {
+    final isLiveActive = chat != null &&
+        !chat.isTemporary.value &&
+        chat.session.value?.id == sessionId;
+    if (isLiveActive) {
+      await chat.applySessionMetadata(
+        sessionId: sessionId,
+        title: title,
+        titleSummarizedAtUserTurns: titleSummarizedAtUserTurns,
+        moodTag: moodTag,
+        moodClassifiedAtUserTurns: moodClassifiedAtUserTurns,
+      );
+      return;
+    }
+    final stored = repository.get(sessionId);
+    if (stored == null || stored.crisisLocked) return;
+    await repository.save(stored.copyWith(
+      title: title,
+      titleSummarizedAtUserTurns: titleSummarizedAtUserTurns,
+      moodTag: moodTag,
+      moodClassifiedAtUserTurns: moodClassifiedAtUserTurns,
+    ));
   }
 
   /// Sheet closed: stop any reply, speech and voice mode, and release the

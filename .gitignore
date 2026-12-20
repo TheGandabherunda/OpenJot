@@ -46,8 +46,18 @@ app.*.map.json
 /android/build/
 /android/app/build/
 **/build/
+**/.cxx/
+**/.gradle/
 
 # Android Signing Keys
 android/key.properties
 **/*.keystore
 **/*.jks
+
+# Local models, release artifacts & extra key formats
+*.gguf
+*.apk
+*.aab
+*.idsig
+*.p12
+*.pem

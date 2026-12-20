@@ -26,11 +26,26 @@ class LlamaEngine implements LlmEngine {
   LlamaController? _controller;
   String? _modelPath;
   String? _template;
+  String? _modelFamily;
   Future<void>? _loading;
+  Future<void>? _unloading;
+  Completer<void>? _nativeIdle;
 
-  /// Generations run one at a time (the reply and the mood classifier must
-  /// never overlap on the native side).
+  /// Generations run one at a time (the reply and the mood/title background
+  /// tasks must never overlap on the native side).
   Future<void> _queue = Future<void>.value();
+  int _fgEpoch = 0;
+  int _activeFgCount = 0;
+  bool _activeIsBackground = false;
+  void Function()? _cancelActiveBackground;
+
+  int _beginForegroundEpoch() {
+    _fgEpoch++;
+    if (_activeIsBackground) {
+      _cancelActiveBackground?.call();
+    }
+    return _fgEpoch;
+  }
 
   @override
   bool get isLoaded => _controller != null && _modelPath != null;
@@ -39,13 +54,40 @@ class LlamaEngine implements LlmEngine {
   String? get loadedModelPath => _modelPath;
 
   @override
+  String? get loadedModelFamily => _modelFamily;
+
+  static String? inferModelFamily(String modelPath, String? chatTemplate) {
+    final lower = modelPath.toLowerCase();
+    if (lower.contains('lfm2') || chatTemplate == 'chatml_plain') {
+      return 'LFM2.5';
+    }
+    if (lower.contains('qwen3.5') ||
+        lower.contains('qwen3_5') ||
+        chatTemplate == 'chatml_kv') {
+      return 'Qwen3.5';
+    }
+    if (lower.contains('qwen3') || chatTemplate == 'chatml') {
+      return 'Qwen3';
+    }
+    if (lower.contains('llama-3') ||
+        lower.contains('llama3') ||
+        chatTemplate == 'llama3') {
+      return 'Llama 3.2';
+    }
+    return null;
+  }
+
+  @override
   Future<void> load(
     String modelPath, {
     int contextSize = defaultContextSize,
     String? chatTemplate,
+    String? modelFamily,
   }) async {
+    final resolvedFamily = modelFamily ?? inferModelFamily(modelPath, chatTemplate);
     if (_modelPath == modelPath && _controller != null) {
       _template = chatTemplate;
+      _modelFamily = resolvedFamily;
       return;
     }
     final inFlight = _loading;
@@ -55,7 +97,7 @@ class LlamaEngine implements LlmEngine {
       } catch (_) {}
       if (_modelPath == modelPath && _controller != null) return;
     }
-    final task = _load(modelPath, contextSize, chatTemplate);
+    final task = _load(modelPath, contextSize, chatTemplate, resolvedFamily);
     _loading = task;
     try {
       await task;
@@ -64,15 +106,53 @@ class LlamaEngine implements LlmEngine {
     }
   }
 
-  Future<void> _load(String modelPath, int contextSize, String? chatTemplate) async {
+  Future<void> _load(
+    String modelPath,
+    int contextSize,
+    String? chatTemplate,
+    String? modelFamily,
+  ) async {
     await unload();
-    final controller = LlamaController();
+    final threads = threadsFor(Platform.numberOfProcessors);
+    var controller = LlamaController();
+    int gpuLayers = 0;
+    try {
+      final gpu = await controller.detectGpu().timeout(const Duration(seconds: 2));
+      if (gpu.vulkanSupported && gpu.recommendedGpuLayers > 0) {
+        gpuLayers = gpu.recommendedGpuLayers;
+      }
+    } catch (_) {}
+
+    if (gpuLayers > 0) {
+      try {
+        await controller
+            .loadModel(
+              modelPath: modelPath,
+              threads: threads,
+              contextSize: contextSize,
+              gpuLayers: gpuLayers,
+            )
+            .timeout(loadTimeout);
+        _controller = controller;
+        _modelPath = modelPath;
+        _template = chatTemplate;
+        _modelFamily = modelFamily;
+        return;
+      } catch (_) {
+        try {
+          await controller.dispose();
+        } catch (_) {}
+        controller = LlamaController();
+      }
+    }
+
     try {
       await controller
           .loadModel(
             modelPath: modelPath,
-            threads: threadsFor(Platform.numberOfProcessors),
+            threads: threads,
             contextSize: contextSize,
+            gpuLayers: 0,
           )
           .timeout(loadTimeout);
     } catch (e) {
@@ -84,35 +164,62 @@ class LlamaEngine implements LlmEngine {
     _controller = controller;
     _modelPath = modelPath;
     _template = chatTemplate;
+    _modelFamily = modelFamily;
   }
 
   @override
   Stream<String> generate(
     List<ReflectPromptMessage> messages,
     ReflectGenerationConfig config,
+  ) {
+    final epochAtCall = config.isBackground ? _fgEpoch : _beginForegroundEpoch();
+    return _generateQueued(messages, config, epochAtCall);
+  }
+
+  Stream<String> _generateQueued(
+    List<ReflectPromptMessage> messages,
+    ReflectGenerationConfig config,
+    int epochAtCall,
   ) async* {
     final controller = _controller;
     if (controller == null) {
       throw const ReflectInferenceException(
           ReflectFailure.loadFailed, 'Model is not loaded');
     }
+    final isBackground = config.isBackground;
+    bool bgPreempted() =>
+        isBackground && (_activeFgCount > 0 || _fgEpoch != epochAtCall);
+    if (bgPreempted()) return;
+
+    if (!isBackground) _activeFgCount++;
     final previous = _queue;
     final done = Completer<void>();
     _queue = done.future;
+    var bgCanceled = false;
     try {
       await previous;
-      await _waitUntilIdle(controller);
-      // Every turn sends the whole recent conversation, so whatever is left
-      // in the model's memory from the last turn must go: otherwise the
-      // history is fed twice and the context fills up turn after turn.
-      try {
-        await controller.clearContext();
-      } catch (_) {}
+      if (bgPreempted() || bgCanceled) return;
+      await _awaitNativeIdle(controller);
+      if (bgPreempted() || bgCanceled) return;
+      if (!identical(_controller, controller)) {
+        throw const ReflectInferenceException(
+            ReflectFailure.loadFailed, 'Model is not loaded');
+      }
+      if (bgPreempted() || bgCanceled) return;
 
       final prompt = ReflectChatFormat.build(
         applyNoThink(messages, _template),
         _template,
       );
+      final nativeCompleter = Completer<void>();
+      _nativeIdle = nativeCompleter;
+      if (isBackground) {
+        _activeIsBackground = true;
+        _cancelActiveBackground = () {
+          bgCanceled = true;
+          unawaited(controller.stop().catchError((Object _) {}));
+        };
+      }
       final Stream<String> raw;
       try {
         raw = controller.generate(
@@ -120,21 +227,66 @@ class LlamaEngine implements LlmEngine {
           maxTokens: config.maxTokens,
           temperature: config.temperature,
           topP: config.topP,
+          topK: config.topK,
+          minP: config.minP,
           repeatPenalty: config.repeatPenalty,
+          frequencyPenalty: config.frequencyPenalty,
+          presencePenalty: config.presencePenalty,
+          repeatLastN: config.repeatLastN,
+          reusePrefix: !isBackground,
+          preserveCache: isBackground,
+          grammar: config.grammar,
         );
       } catch (e) {
+        if (identical(_nativeIdle, nativeCompleter)) _nativeIdle = null;
+        nativeCompleter.complete();
         throw ReflectInferenceException(ReflectFailure.generationFailed, e);
       }
+      // LlamaController.generate uses a broadcast StreamController that closes
+      // only when Kotlin delivers onDone/onError after nativeGenerate returns.
+      // Tracking it here ensures we never start another nativeGenerate or call
+      // dispose() while llama_decode is still active on the native thread.
+      raw.listen(
+        (_) {},
+        onError: (_) {
+          if (!nativeCompleter.isCompleted) nativeCompleter.complete();
+          if (identical(_nativeIdle, nativeCompleter)) _nativeIdle = null;
+        },
+        onDone: () {
+          if (!nativeCompleter.isCompleted) nativeCompleter.complete();
+          if (identical(_nativeIdle, nativeCompleter)) _nativeIdle = null;
+        },
+        cancelOnError: true,
+      );
       final guarded = guard.apply(raw, stopNative: controller.stop);
-      yield* _template == 'chatml' ? stripThinking(guarded) : guarded;
+      final outStream =
+          (_template == 'chatml' || _template == 'chatml_kv')
+              ? stripThinking(guarded)
+              : guarded;
+      await for (final chunk in outStream) {
+        if (bgPreempted() || bgCanceled) break;
+        yield chunk;
+      }
     } finally {
+      if (!isBackground) {
+        _activeFgCount--;
+      } else {
+        _activeIsBackground = false;
+        _cancelActiveBackground = null;
+      }
       done.complete();
     }
   }
 
-  /// After a stop, the plugin reports the end of the previous generation a
-  /// moment later; starting the next one before that is refused.
-  static Future<void> _waitUntilIdle(LlamaController controller) async {
+  /// Waits for any in-flight native generation to exit `nativeGenerate` on the
+  /// platform thread before issuing `clearContext`, another `generate`, or
+  /// `dispose`. `LlamaController.stop()` resets `isGenerating` eagerly before
+  /// the native thread returns, so relying on `isGenerating` alone is unsafe.
+  Future<void> _awaitNativeIdle(LlamaController controller) async {
+    final pending = _nativeIdle;
+    if (pending != null && !pending.isCompleted) {
+      await pending.future;
+    }
     for (var i = 0; controller.isGenerating && i < 30; i++) {
       if (i == 10) await controller.stop();
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -239,6 +391,50 @@ class LlamaEngine implements LlmEngine {
   }
 
   @override
+  Future<void> warmUp(List<ReflectPromptMessage> prefixMessages) async {
+    final controller = _controller;
+    if (controller == null || prefixMessages.isEmpty || _activeFgCount > 0) {
+      return;
+    }
+    final epochAtCall = _fgEpoch;
+    bool preempted() => _activeFgCount > 0 || _fgEpoch != epochAtCall;
+
+    final previous = _queue;
+    final done = Completer<void>();
+    _queue = done.future;
+    var canceled = false;
+    try {
+      await previous;
+      if (preempted() || canceled || !identical(_controller, controller)) return;
+      await _awaitNativeIdle(controller);
+      if (preempted() || canceled || !identical(_controller, controller)) return;
+
+      final prompt = ReflectChatFormat.prefixOnly(
+        applyNoThink(prefixMessages, _template),
+        _template,
+      );
+      final nativeCompleter = Completer<void>();
+      _nativeIdle = nativeCompleter;
+      _activeIsBackground = true;
+      _cancelActiveBackground = () {
+        canceled = true;
+        unawaited(controller.stop().catchError((Object _) {}));
+      };
+      try {
+        await controller.warmUp(prompt);
+      } catch (_) {
+      } finally {
+        if (!nativeCompleter.isCompleted) nativeCompleter.complete();
+        if (identical(_nativeIdle, nativeCompleter)) _nativeIdle = null;
+      }
+    } finally {
+      _activeIsBackground = false;
+      _cancelActiveBackground = null;
+      done.complete();
+    }
+  }
+
+  @override
   Future<void> stop() async {
     final controller = _controller;
     if (controller == null) return;
@@ -246,8 +442,6 @@ class LlamaEngine implements LlmEngine {
       await controller.stop();
     } catch (_) {}
   }
-
-  Future<void>? _unloading;
 
   /// Safe to call repeatedly: callers share one unload, and a load that
   /// starts meanwhile waits for it (the native side holds one model at a
@@ -277,12 +471,21 @@ class LlamaEngine implements LlmEngine {
     _controller = null;
     _modelPath = null;
     _template = null;
+    _modelFamily = null;
     if (controller == null) return;
     try {
       await controller.stop();
     } catch (_) {}
+    // Wait until nativeGenerate() returns from llama_decode before calling
+    // dispose(), otherwise the plugin's 10s dispose timeout frees g_ctx/g_model
+    // while ggml is still reading them on DefaultDispatch (SIGSEGV).
+    final pending = _nativeIdle;
+    if (pending != null && !pending.isCompleted) {
+      try {
+        await pending.future;
+      } catch (_) {}
+    }
     try {
-      // Waits (bounded) for the native loop to exit before freeing memory.
       await controller.dispose();
     } catch (_) {}
   }

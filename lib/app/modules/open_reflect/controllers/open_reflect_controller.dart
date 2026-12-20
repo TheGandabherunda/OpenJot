@@ -4,12 +4,16 @@ import 'package:get/get.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/models/reflect_chat.dart';
+import '../../../core/open_reflect_strings.dart';
+import '../../../core/services/open_reflect/chat_title_generator.dart';
 import '../../../core/services/open_reflect/crisis_pre_check.dart';
 import '../../../core/services/open_reflect/inference_guard.dart';
+import '../../../core/services/open_reflect/journal_context_service.dart';
 import '../../../core/services/open_reflect/llm_engine.dart';
 import '../../../core/services/open_reflect/prompt_builder.dart';
 import '../../../core/services/open_reflect/reflect_chat_repository.dart';
 import '../../../core/services/open_reflect/reflect_pipeline.dart';
+import '../../../core/services/open_reflect/scope_guard.dart';
 
 /// Which screen the sheet shows.
 enum ReflectPage { chat, settings, models }
@@ -30,8 +34,20 @@ class OpenReflectController extends GetxController {
   /// loading fails. Null means the engine is ready (tests).
   final Future<bool> Function()? prepareModel;
 
+  /// Current user country/region name (e.g. 'India'), injected only when
+  /// the turn explicitly asks about local date or location.
+  final String? Function()? countryName;
+
+  /// Optional snapshot of non-draft journal snippets for relevance-gated retrieval.
+  final List<ReflectJournalSnippet> Function()? journalEntries;
+
   /// Called after a persistent chat gains a turn (mood classifier hook).
   final void Function(ReflectChatSession session)? onPersistentTurn;
+
+  /// Called after any non-crisis reply completes (including temporary chats,
+  /// which remain in memory only).
+  final void Function(ReflectChatSession session, {required bool temporary})?
+      onReplyFinished;
 
   OpenReflectController({
     required this.repository,
@@ -39,7 +55,10 @@ class OpenReflectController extends GetxController {
     required this.defaultTemporary,
     this.useCompactPrompt = _never,
     this.prepareModel,
+    this.countryName,
+    this.journalEntries,
     this.onPersistentTurn,
+    this.onReplyFinished,
   });
 
   static bool _never() => false;
@@ -61,6 +80,10 @@ class OpenReflectController extends GetxController {
 
   /// True when a message was sent but no model is downloaded yet.
   final RxBool needsModel = false.obs;
+
+  /// Incremented when switching chats so the sheet resets scroll cleanly to
+  /// the start instead of auto-scrolling or auto-speaking existing messages.
+  int openChatVersion = 0;
 
   /// Bumped to abandon an in-flight turn (new chat, sheet closed).
   int _turnId = 0;
@@ -84,6 +107,7 @@ class OpenReflectController extends GetxController {
     final temp = temporary ?? defaultTemporary();
     isTemporary.value = temp;
     _temp.clear();
+    openChatVersion++;
     session.value = null;
     _clearTurnState();
     lastCrisisTrack.value = CrisisTrack.none;
@@ -96,10 +120,13 @@ class OpenReflectController extends GetxController {
   void openChat(String id) {
     final s = repository.get(id);
     if (s == null) return;
+    final sameChat = session.value?.id == id;
     _cancelTurn();
     _temp.clear();
     isTemporary.value = false;
+    openChatVersion++;
     session.value = s;
+    if (sameChat) session.refresh();
     _clearTurnState();
     lastCrisisTrack.value = _lastTrackIn(s);
     page.value = ReflectPage.chat;
@@ -164,9 +191,12 @@ class OpenReflectController extends GetxController {
     bool stopped() => _stopRequested || !stillCurrent();
 
     try {
-      // The crisis check needs no model: a crisis message must reach the
-      // Support Card even before any model is downloaded or loaded.
-      if (!OpenReflectCrisisPreCheck.evaluate(userText).triggered) {
+      // Neither crisis checks nor deterministic out-of-scope redirects need
+      // a loaded model.
+      final needsModelCheck =
+          !OpenReflectCrisisPreCheck.evaluate(userText).triggered &&
+              !ReflectScopeGuard.evaluate(userText).blocked;
+      if (needsModelCheck) {
         final prepare = prepareModel;
         if (prepare != null) {
           final ready = await prepare();
@@ -178,8 +208,15 @@ class OpenReflectController extends GetxController {
         }
       }
 
-      final history = session.value!.messages;
-      final pipeline = ReflectPipeline(engine, compactPrompt: useCompactPrompt());
+      final currentSession = session.value!;
+      final history = currentSession.messages;
+      final pipeline = ReflectPipeline(
+        engine,
+        compactPrompt: useCompactPrompt(),
+        sessionCreatedAt: currentSession.createdAt,
+        countryName: countryName?.call(),
+        journalEntries: journalEntries?.call() ?? const <ReflectJournalSnippet>[],
+      );
       await for (final event in pipeline.run(
         history: history,
         userText: userText,
@@ -210,13 +247,15 @@ class OpenReflectController extends GetxController {
         streamingText.value = '';
         final s = session.value;
         if (s != null &&
-            !isTemporary.value &&
             !s.crisisLocked &&
             lastFailure.value == null &&
             !needsModel.value &&
             s.messages.isNotEmpty &&
             s.messages.last.role == ReflectRole.assistant) {
-          onPersistentTurn?.call(s);
+          if (!isTemporary.value) {
+            onPersistentTurn?.call(s);
+          }
+          onReplyFinished?.call(s, temporary: isTemporary.value);
         }
       }
     }
@@ -253,23 +292,29 @@ class OpenReflectController extends GetxController {
   bool get hadCrisis =>
       session.value?.messages.any((m) => m.role == ReflectRole.support) ?? false;
 
-  /// "Get support": shows the Support Card again (without calling the model
-  /// and without locking the chat).
+  /// "Get support": shows the Support Card (without calling the model
+  /// and without locking the chat). Also works from an empty screen.
   Future<void> showSupportAgain() async {
-    final s = session.value;
-    if (s == null) return;
+    final now = DateTime.now();
+    final s = session.value ??
+        ReflectChatSession(
+          id: _uuid.v4(),
+          title: ReflectStrings.getSupport.tr,
+          createdAt: now,
+          updatedAt: now,
+        );
     final track = lastCrisisTrack.value == CrisisTrack.none
         ? CrisisTrack.selfDirected
         : lastCrisisTrack.value;
     await _commit(s.copyWith(
-      updatedAt: DateTime.now(),
+      updatedAt: now,
       messages: <ReflectChatMessage>[
         ...s.messages,
         ReflectChatMessage(
           id: _uuid.v4(),
           role: ReflectRole.support,
           text: '',
-          createdAt: DateTime.now(),
+          createdAt: now,
           crisisTrack: track.index,
         ),
       ],
@@ -311,6 +356,25 @@ class OpenReflectController extends GetxController {
     }
   }
 
+  /// Applies background-derived metadata (title summary / mood tag) onto the
+  /// active session if it still matches [sessionId], preserving any newer turns.
+  Future<void> applySessionMetadata({
+    required String sessionId,
+    String? title,
+    int? titleSummarizedAtUserTurns,
+    String? moodTag,
+    int? moodClassifiedAtUserTurns,
+  }) async {
+    final active = session.value;
+    if (active == null || active.id != sessionId) return;
+    await _commit(active.copyWith(
+      title: title,
+      titleSummarizedAtUserTurns: titleSummarizedAtUserTurns,
+      moodTag: moodTag,
+      moodClassifiedAtUserTurns: moodClassifiedAtUserTurns,
+    ));
+  }
+
   CrisisTrack _lastTrackIn(ReflectChatSession s) {
     for (final m in s.messages.reversed) {
       if (m.role == ReflectRole.support && m.crisisTrack != null) {
@@ -321,10 +385,7 @@ class OpenReflectController extends GetxController {
     return CrisisTrack.none;
   }
 
-  static String _titleFrom(String text) {
-    final firstLine = text.split('\n').first.trim();
-    return firstLine.length <= 48 ? firstLine : '${firstLine.substring(0, 47)}…';
-  }
+  static String _titleFrom(String text) => ChatTitleGenerator.fallbackFrom(text);
 
   void _cancelTurn() {
     _turnId++;

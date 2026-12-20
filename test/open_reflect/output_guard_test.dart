@@ -62,4 +62,109 @@ void main() {
       expect(OpenReflectOutputGuard.check(r), OutputGuardVerdict.pass, reason: r);
     }
   });
+
+  group('cleanConversationalFiller', () {
+    test('strips corporate assistant boilerplate and unprompted emojis', () {
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          'Hey there! How can I assist you today?',
+        ),
+        'Hey there!',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          "Sounds like a frustrating sprint. Let me know if you need anything else!",
+        ),
+        'Sounds like a frustrating sprint.',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          "Hey! How's your evening going? 😊",
+          userText: 'hi',
+        ),
+        "Hey! How's your evening going?",
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          'Well done 🎉!',
+          userText: 'finished chores',
+        ),
+        'Well done!',
+      );
+    });
+
+    test('keeps one fitting emoji on celebratory news or when user uses emojis, with cooldown', () {
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          'Congrats! 🎉🥳 Hope you celebrate tonight!',
+          userText: 'I got the internship!!',
+        ),
+        'Congrats! 🎉 Hope you celebrate tonight!',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          'Nice! 😊 Tell me more.',
+          userText: 'got promoted!!',
+          recentAssistantReplies: const <String>['Congrats earlier! 🎉'],
+        ),
+        'Nice! Tell me more.',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          'Good to hear! 😊',
+          userText: 'feeling much better today 😄',
+          recentAssistantReplies: const <String>['Congrats! 🎉'],
+        ),
+        'Good to hear! 😊',
+      );
+    });
+
+    test('strips robotic assistant lead-ins when substantive text follows', () {
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          "I'd be happy to assist with that! Bengaluru is the capital of Karnataka.",
+        ),
+        'Bengaluru is the capital of Karnataka.',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          'Sure! Onions release a gas that irritates your eyes.',
+        ),
+        'Sure! Onions release a gas that irritates your eyes.',
+      );
+    });
+
+    test('never strips a short standalone reply down to empty', () {
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller('How can I assist you?'),
+        'How can I assist you?',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller('Take care.'),
+        'Take care.',
+      );
+    });
+
+    test('strips leaked internal wrappers and voice-mode Markdown formatting', () {
+      expect(
+        OpenReflectOutputGuard.stripLeakedWrappers(
+          '[Style: casual Hinglish] Arre yaar, samajh sakta hoon.',
+        ),
+        'Arre yaar, samajh sakta hoon.',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          '[Grounding: stay anchored] [Clock: 9:00 AM] That sounds really stressful.',
+        ),
+        'That sounds really stressful.',
+      );
+      expect(
+        OpenReflectOutputGuard.cleanConversationalFiller(
+          '**Hey!**\n- That sounds tough 😊',
+          isVoiceMode: true,
+        ),
+        'Hey!\nThat sounds tough',
+      );
+    });
+  });
 }

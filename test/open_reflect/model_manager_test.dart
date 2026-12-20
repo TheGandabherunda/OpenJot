@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:background_downloader/background_downloader.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_jot/app/core/services/open_reflect/model_catalog.dart';
@@ -18,10 +19,10 @@ void main() {
         expect(m.sizeBytes, greaterThan(100 * 1024 * 1024));
         expect(m.quant, anyOf('Q4_K_M', 'Q5_K_M'), reason: 'quantization floor');
         expect(m.licence, isNotEmpty);
-        expect(m.chatTemplate, anyOf('llama3', 'chatml'));
+        expect(m.chatTemplate, anyOf('llama3', 'chatml', 'chatml_kv', 'chatml_plain'));
       }
       expect(ReflectModelCatalog.languageModels.map((m) => m.family).toSet(),
-          containsAll(<String>['Llama 3.2', 'Qwen3']));
+          containsAll(<String>['LFM2.5', 'Qwen3.5', 'Qwen3', 'Llama 3.2']));
     });
 
     test('nothing is bundled: no model files or voice runtime in the app', () {
@@ -31,30 +32,33 @@ void main() {
       expect(pubspec, isNot(contains('.onnx')));
     });
 
-    test('Qwen3 is the default on every RAM tier (phones report a little less than marketed)', () {
-      expect(ReflectModelCatalog.defaultFamily, 'Qwen3');
+    test('compact and balanced models are recommended by RAM tier', () {
+      expect(ReflectModelCatalog.defaultFamily, 'LFM2.5');
       expect(ReflectModelCatalog.recommendedFor(2900), isNull, reason: '3 GB');
-      expect(ReflectModelCatalog.recommendedFor(3700)!.id, 'qwen3-0.6b-q4km', reason: '4 GB');
-      expect(ReflectModelCatalog.recommendedFor(5700)!.id, 'qwen3-1.7b-q4km', reason: '6 GB');
-      expect(ReflectModelCatalog.recommendedFor(7600)!.id, 'qwen3-4b-q4km', reason: '8 GB');
+      expect(ReflectModelCatalog.recommendedFor(3700)!.id, 'qwen35-0.8b-q4km', reason: '4 GB');
+      expect(ReflectModelCatalog.recommendedFor(5700)!.id, 'lfm25-1.2b-q4km', reason: '6 GB');
+      expect(ReflectModelCatalog.recommendedFor(7600)!.id, 'qwen3-1.7b-q4km', reason: '8 GB');
       expect(ReflectModelCatalog.recommendedFor(11500)!.id, 'qwen3-4b-q4km', reason: '12 GB');
-      for (final ram in <int>[3700, 5700, 7600, 11500, 15500]) {
-        expect(ReflectModelCatalog.recommendedFor(ram)!.family, 'Qwen3', reason: '$ram MB');
-      }
+      expect(ReflectModelCatalog.recommendedFor(7600, family: 'LFM2.5')!.id, 'lfm25-1.2b-q4km');
       expect(ReflectModelCatalog.marketedRamGb(5700), 6);
     });
 
-    test('Qwen3 is the default: listed first, Llama only as manual options at the end', () {
+    test('compact recommended models are listed before legacy/manual alternatives', () {
       final families = ReflectModelCatalog.languageModels.map((m) => m.family).toList();
       final firstLlama = families.indexOf('Llama 3.2');
-      expect(families.sublist(0, firstLlama).every((f) => f == 'Qwen3'), isTrue);
+      expect(families.first, 'LFM2.5');
+      expect(families, contains('Qwen3.5'));
       expect(families.sublist(firstLlama).every((f) => f == 'Llama 3.2'), isTrue);
       expect(ReflectModelCatalog.languageModels
           .where((m) => m.family == 'Qwen3')
           .every((m) => m.chatTemplate == 'chatml'), isTrue);
+      expect(ReflectModelCatalog.byId('qwen35-0.8b-q4km')!.chatTemplate, 'chatml_kv');
+      expect(ReflectModelCatalog.byId('lfm25-1.2b-q4km')!.chatTemplate, 'chatml_plain');
     });
 
     test('small models get the compact prompt', () {
+      expect(ReflectModelCatalog.byId('qwen35-0.8b-q4km')!.isSmall, isTrue);
+      expect(ReflectModelCatalog.byId('lfm25-1.2b-q4km')!.isSmall, isTrue);
       expect(ReflectModelCatalog.byId('qwen3-0.6b-q4km')!.isSmall, isTrue);
       expect(ReflectModelCatalog.byId('qwen3-1.7b-q4km')!.isSmall, isFalse);
       expect(ReflectModelCatalog.byId('qwen3-4b-q4km')!.isSmall, isFalse);
@@ -89,6 +93,68 @@ void main() {
       await file.writeAsBytes(<int>[1, 2, 3], mode: FileMode.append);
       expect(await sha256MatchesForTest(file.path, good), isFalse);
       expect(await sha256MatchesForTest('${dir.path}/missing.gguf', good), isFalse);
+    });
+
+    test('parses legacy and generation-scoped task IDs', () {
+      expect(
+        ModelDownloadService.entryIdFromTaskId('openreflect-qwen3-1.7b-q4km'),
+        'qwen3-1.7b-q4km',
+      );
+      expect(
+        ModelDownloadService.entryIdFromTaskId('openreflect-qwen3-1.7b-q4km#4'),
+        'qwen3-1.7b-q4km',
+      );
+    });
+
+    test('canceled or superseded download tasks ignore late progress and status updates',
+        () async {
+      final svc = ModelDownloadService();
+      final entry = ReflectModelCatalog.byId('qwen3-0.6b-q4km')!;
+      final activeTask = DownloadTask(
+        taskId: ModelDownloadService.taskIdFor(entry.id, 2),
+        url: entry.url,
+        filename: entry.fileName,
+        directory: ModelDownloadService.modelsDirName,
+        baseDirectory: BaseDirectory.applicationSupport,
+        group: ModelDownloadService.group,
+      );
+      final staleTask = DownloadTask(
+        taskId: ModelDownloadService.taskIdFor(entry.id, 1),
+        url: entry.url,
+        filename: entry.fileName,
+        directory: ModelDownloadService.modelsDirName,
+        baseDirectory: BaseDirectory.applicationSupport,
+        group: ModelDownloadService.group,
+      );
+
+      // Register generation 2 as active, send a progress update for it.
+      svc.trackTaskForTest(entry.id, taskId: activeTask.taskId);
+      await svc.handleTaskUpdateForTest(TaskProgressUpdate(activeTask, 0.4));
+      expect(svc.statusOf(entry.id).state, ReflectDownloadState.downloading);
+      expect(svc.statusOf(entry.id).progress, 0.4);
+
+      // An older task (#1) cannot overwrite state or progress.
+      await svc.handleTaskUpdateForTest(TaskProgressUpdate(staleTask, 0.9));
+      await svc.handleTaskUpdateForTest(TaskStatusUpdate(staleTask, TaskStatus.paused));
+      expect(svc.statusOf(entry.id).state, ReflectDownloadState.downloading);
+      expect(svc.statusOf(entry.id).progress, 0.4);
+
+      // Native cancellation resets state to none; subsequent late events from
+      // either task ID must never resurrect downloading or paused states.
+      await svc.handleTaskUpdateForTest(TaskStatusUpdate(activeTask, TaskStatus.canceled));
+      expect(svc.statusOf(entry.id).state, ReflectDownloadState.notDownloaded);
+
+      for (final lateStatus in <TaskStatus>[
+        TaskStatus.running,
+        TaskStatus.enqueued,
+        TaskStatus.waitingToRetry,
+        TaskStatus.paused,
+      ]) {
+        await svc.handleTaskUpdateForTest(TaskStatusUpdate(activeTask, lateStatus));
+        expect(svc.statusOf(entry.id).state, ReflectDownloadState.notDownloaded);
+      }
+      await svc.handleTaskUpdateForTest(TaskProgressUpdate(activeTask, 0.75));
+      expect(svc.statusOf(entry.id).state, ReflectDownloadState.notDownloaded);
     });
   });
 }

@@ -11,6 +11,7 @@ import 'package:open_jot/app/core/services/open_reflect/helpline_directory.dart'
 import 'package:open_jot/app/core/services/open_reflect/llm_engine.dart';
 import 'package:open_jot/app/core/services/open_reflect/model_download_service.dart';
 import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/modules/open_reflect/controllers/model_manager_controller.dart';
 import 'package:open_jot/app/modules/open_reflect/controllers/open_reflect_controller.dart';
 import 'package:open_jot/app/modules/open_reflect/controllers/reflect_settings_controller.dart';
 import 'package:open_jot/app/modules/open_reflect/open_reflect_binding.dart';
@@ -161,9 +162,34 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text('Download a model to start'), findsOneWidget);
-      expect(find.text('Temporary — not saved'), findsOneWidget);
+      expect(find.text('Temporary — not saved'), findsNothing);
+      // No message box is shown before a model is downloaded.
+      expect(find.byType(ReflectInputBar), findsNothing);
 
-      // The closed history drawer also holds a (search) TextField.
+      // Crisis check still works without a model.
+      await chat.send('I want to kill myself');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(engine.generateCalls, 0, reason: 'the model is never called');
+      expect(chat.crisisLocked, isTrue);
+      expect(find.byType(ReflectSupportCard), findsOneWidget);
+      expect(find.textContaining('14416'), findsWidgets);
+      expect(find.text('I am safe right now and want to return to journaling'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Once a model is downloaded, the message box also sends crisis turns
+      // without touching the model.
+      chat.startNewChat(temporary: true);
+      final models = Get.find<ModelManagerController>();
+      models.selectedId.value = 'qwen3-0.6b-q4km';
+      models.downloads.statuses.value = const <String, ReflectDownloadStatus>{
+        'qwen3-0.6b-q4km':
+            ReflectDownloadStatus(ReflectDownloadState.downloaded, progress: 1),
+      };
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(ReflectInputBar), findsOneWidget);
+
       await tester.enterText(
         find.descendant(of: find.byType(ReflectInputBar), matching: find.byType(TextField)),
         'I want to kill myself',
@@ -176,8 +202,6 @@ void main() {
       expect(engine.generateCalls, 0, reason: 'the model is never called');
       expect(chat.crisisLocked, isTrue);
       expect(find.byType(ReflectSupportCard), findsOneWidget);
-      expect(find.textContaining('14416'), findsWidgets);
-      expect(find.text('I am safe right now and want to return to journaling'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());

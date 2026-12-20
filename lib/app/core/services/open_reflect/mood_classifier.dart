@@ -38,9 +38,14 @@ class MoodClassifier {
   static List<ReflectPromptMessage> prompt(ReflectChatSession s) {
     final userText = s.messages
         .where((m) => m.role == ReflectRole.user)
-        .map((m) => m.text)
+        .map((m) {
+          final normalized = m.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+          return normalized.length <= 180
+              ? normalized
+              : '${normalized.substring(0, 179)}…';
+        })
         .toList();
-    final recent = userText.length > 6 ? userText.sublist(userText.length - 6) : userText;
+    final recent = userText.length > 4 ? userText.sublist(userText.length - 4) : userText;
     return <ReflectPromptMessage>[
       ReflectPromptMessage(
         'system',

@@ -29,3 +29,7 @@
 ## Flutter Local Notifications
 -keep class com.dexterous.flutterlocalnotifications.** { *; }
 -dontwarn com.dexterous.flutterlocalnotifications.**
+
+## llama_flutter_android JNI callbacks and Kotlin lambdas
+-keep class com.write4me.llama_flutter_android.** { *; }
+-keep class kotlin.jvm.functions.Function1 { *; }

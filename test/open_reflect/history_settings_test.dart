@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:open_jot/app/core/models/reflect_chat.dart';
 import 'package:open_jot/app/core/open_reflect_strings.dart';
+import 'package:open_jot/app/core/services/open_reflect/chat_title_generator.dart';
 import 'package:open_jot/app/core/services/open_reflect/mood_classifier.dart';
 import 'package:open_jot/app/core/services/open_reflect/reflect_chat_repository.dart';
 import 'package:open_jot/app/modules/open_reflect/controllers/chat_history_controller.dart';
@@ -164,6 +165,62 @@ void main() {
       ]);
       expect(await MoodClassifier.classify(crisisText, engine), isNull);
       expect(engine.generateCalls, 0);
+    });
+  });
+
+  group('chat title generator', () {
+    ReflectChatSession withTurns(int n) => sessionFixture(
+          't',
+          userTexts: List<String>.generate(n, (i) => 'Work stress before launch $i'),
+        );
+
+    test('runs after first reply and refines after second turn only', () {
+      final userOnly = ReflectChatSession(
+        id: 'u',
+        title: 'Hi',
+        createdAt: now,
+        updatedAt: now,
+        messages: <ReflectChatMessage>[
+          ReflectChatMessage(
+            id: 'u0',
+            role: ReflectRole.user,
+            text: 'Hi',
+            createdAt: now,
+          ),
+        ],
+      );
+      expect(ChatTitleGenerator.isDue(userOnly), isFalse);
+      expect(ChatTitleGenerator.isDue(withTurns(1)), isTrue);
+      final afterOne = withTurns(1).copyWith(titleSummarizedAtUserTurns: 1);
+      expect(ChatTitleGenerator.isDue(afterOne), isFalse);
+      expect(ChatTitleGenerator.isDue(withTurns(2).copyWith(titleSummarizedAtUserTurns: 1)), isTrue);
+      final afterTwo = withTurns(3).copyWith(titleSummarizedAtUserTurns: 2);
+      expect(ChatTitleGenerator.isDue(afterTwo), isFalse);
+    });
+
+    test('strips think blocks, quotes, labels and overly long tails', () {
+      expect(
+        ChatTitleGenerator.parse('<think>ponder</think>\n"Launch week pressure."\nExtra line'),
+        'Launch week pressure',
+      );
+      expect(ChatTitleGenerator.parse('Title: Sleep and work worries'), 'Sleep and work worries');
+      expect(
+        ChatTitleGenerator.parse('One two three four five six seven eight'),
+        'One two three four five six',
+      );
+      expect(ChatTitleGenerator.parse('Seeing a therapist soon'), isNull);
+    });
+
+    test('summarizes title via engine and skips crisis chats', () async {
+      final engine = FakeLlmEngine(<String>['Pre-launch work anxiety']);
+      final updated = await ChatTitleGenerator.summarize(withTurns(1), engine);
+      expect(updated!.title, 'Pre-launch work anxiety');
+      expect(updated.titleSummarizedAtUserTurns, 1);
+
+      final crisisEngine = FakeLlmEngine(<String>['Should never be used']);
+      final crisisText = sessionFixture('xc', userTexts: <String>['I want to kill myself']);
+      expect(await ChatTitleGenerator.summarize(crisisText, crisisEngine), isNull);
+      expect(crisisEngine.generateCalls, 0);
     });
   });
 }

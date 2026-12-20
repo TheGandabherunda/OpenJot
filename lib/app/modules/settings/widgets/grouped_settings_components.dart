@@ -262,6 +262,7 @@ class GroupedSettingsSection extends StatelessWidget {
 /// Rounded square icon badge (`30w x 30w`) with white centered glyph.
 class GroupedSettingsIconBadge extends StatelessWidget {
   final IconData icon;
+  final Widget? iconWidget;
   final Color color;
   final Color iconColor;
   final BorderSide borderSide;
@@ -269,6 +270,7 @@ class GroupedSettingsIconBadge extends StatelessWidget {
   const GroupedSettingsIconBadge({
     super.key,
     required this.icon,
+    this.iconWidget,
     required this.color,
     this.iconColor = Colors.white,
     this.borderSide = BorderSide.none,
@@ -287,11 +289,12 @@ class GroupedSettingsIconBadge extends StatelessWidget {
             ? null
             : Border.fromBorderSide(borderSide),
       ),
-      child: Icon(
-        icon,
-        color: iconColor,
-        size: 17.sp,
-      ),
+      child: iconWidget ??
+          Icon(
+            icon,
+            color: iconColor,
+            size: 17.sp,
+          ),
     );
   }
 }
@@ -315,8 +318,10 @@ class GroupedSettingsChevron extends StatelessWidget {
 /// Standard grouped Settings list row with leading icon badge and optional detail/chevron.
 class GroupedSettingsRow extends StatelessWidget {
   final String title;
+  final Widget? titleBadge;
   final String? subtitle;
   final IconData icon;
+  final Widget? iconWidget;
   final Color? iconBadgeColor;
   final Color? iconBadgeIconColor;
   final BorderSide iconBadgeBorder;
@@ -328,8 +333,10 @@ class GroupedSettingsRow extends StatelessWidget {
   const GroupedSettingsRow({
     super.key,
     required this.title,
+    this.titleBadge,
     this.subtitle,
     required this.icon,
+    this.iconWidget,
     this.iconBadgeColor,
     this.iconBadgeIconColor,
     this.iconBadgeBorder = BorderSide.none,
@@ -349,6 +356,7 @@ class GroupedSettingsRow extends StatelessWidget {
           children: [
             GroupedSettingsIconBadge(
               icon: icon,
+              iconWidget: iconWidget,
               color: iconBadgeColor ?? palette.badgeFill,
               iconColor: iconBadgeIconColor ?? palette.badgeIcon,
               borderSide: iconBadgeBorder,
@@ -359,16 +367,39 @@ class GroupedSettingsRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      fontSize: 15.5.sp,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -0.25,
-                      color: palette.primaryText,
+                  if (titleBadge == null)
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 15.5.sp,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.25,
+                        color: palette.primaryText,
+                      ),
+                    )
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppConstants.font,
+                              fontSize: 15.5.sp,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: -0.25,
+                              color: palette.primaryText,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 7.w),
+                        titleBadge!,
+                      ],
                     ),
-                  ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     SizedBox(height: 2.h),
                     Text(
@@ -414,6 +445,7 @@ class GroupedSettingsToggleRow extends StatelessWidget {
   final String title;
   final String? subtitle;
   final IconData icon;
+  final Widget? iconWidget;
   final Color? iconBadgeColor;
   final Color? iconBadgeIconColor;
   final BorderSide iconBadgeBorder;
@@ -426,6 +458,7 @@ class GroupedSettingsToggleRow extends StatelessWidget {
     required this.title,
     this.subtitle,
     required this.icon,
+    this.iconWidget,
     this.iconBadgeColor,
     this.iconBadgeIconColor,
     this.iconBadgeBorder = BorderSide.none,
@@ -440,6 +473,7 @@ class GroupedSettingsToggleRow extends StatelessWidget {
       title: title,
       subtitle: subtitle,
       icon: icon,
+      iconWidget: iconWidget,
       iconBadgeColor: iconBadgeColor ?? palette.badgeFill,
       iconBadgeIconColor: iconBadgeIconColor ?? palette.badgeIcon,
       iconBadgeBorder: iconBadgeBorder,
@@ -670,6 +704,7 @@ class SettingsInfoCard extends StatelessWidget {
   final GroupedSettingsPalette palette;
   final String? title;
   final IconData? icon;
+  final Widget? iconWidget;
   final String? body;
   final Widget? child;
 
@@ -678,6 +713,7 @@ class SettingsInfoCard extends StatelessWidget {
     required this.palette,
     this.title,
     this.icon,
+    this.iconWidget,
     this.body,
     this.child,
   });
@@ -697,9 +733,10 @@ class SettingsInfoCard extends StatelessWidget {
           if (title != null && title!.isNotEmpty) ...[
             Row(
               children: [
-                if (icon != null) ...[
+                if (icon != null || iconWidget != null) ...[
                   GroupedSettingsIconBadge(
-                    icon: icon!,
+                    icon: icon ?? Icons.info_outline_rounded,
+                    iconWidget: iconWidget,
                     color: palette.badgeFill,
                     iconColor: palette.badgeIcon,
                   ),

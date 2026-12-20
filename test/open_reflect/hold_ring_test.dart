@@ -172,5 +172,21 @@ void main() {
       expect(holds, 0);
       expect(ringValue(tester), -1);
     });
+
+    testWidgets('dots effect expands monotonically while holding', (tester) async {
+      final h = await pumpRing(tester, enabled: true);
+      final g = await tester.startGesture(tester.getCenter(plus));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 20));
+      await tester.pump(const Duration(milliseconds: 90));
+      final early = ringValue(tester);
+      await tester.pump(const Duration(milliseconds: 140));
+      final later = ringValue(tester);
+      expect(early, greaterThan(0));
+      expect(later, greaterThan(early));
+      expect(tester.takeException(), isNull);
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(h.holds, 0);
+    });
   });
 }
