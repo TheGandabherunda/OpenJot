@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,6 +7,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/core/widgets/app_alert_dialog.dart';
 import 'package:open_jot/app/core/widgets/journal_tile.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 
@@ -45,6 +45,8 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
   bool _isReflection = false;
   bool _isDraft = false;
   bool _isSaving = false; // Flag to bypass exit dialog when saving
+  Timer? _searchDebounce;
+  String _lastQueryText = '';
 
   SortOption _currentSort = SortOption.none;
 
@@ -58,6 +60,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     super.dispose();
@@ -74,23 +77,21 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
   }
 
   Future<bool> _showUnsavedChangesDialog() async {
-    final result = await showCupertinoDialog<bool>(
+    final result = await showAppAlertDialog<bool>(
       context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text(AppConstants.unsavedChanges),
-        content: const Text("You have unsaved changes. Are you sure you want to discard them and exit?"),
-        actions: [
-          CupertinoDialogAction(
-            child: const Text(AppConstants.cancel),
-            onPressed: () => Navigator.pop(context, false),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            child: const Text(AppConstants.discard),
-            onPressed: () => Navigator.pop(context, true),
-          ),
-        ],
-      ),
+      title: AppConstants.unsavedChanges.tr,
+      message: AppConstants.excludeUnsavedChangesMessage.tr,
+      actionsBuilder: (dialogContext) => [
+        AppAlertAction(
+          label: AppConstants.cancel.tr,
+          onPressed: () => Navigator.pop(dialogContext, false),
+        ),
+        AppAlertAction(
+          label: AppConstants.discard.tr,
+          isDestructive: true,
+          onPressed: () => Navigator.pop(dialogContext, true),
+        ),
+      ],
     );
     return result ?? false;
   }
@@ -107,45 +108,50 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
   }
 
   void _onSearchChanged() {
-    _applyFilters();
+    final currentText = _searchController.text;
+    if (currentText == _lastQueryText) return;
+    _lastQueryText = currentText;
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 140), () {
+      if (mounted) _applyFilters();
+    });
   }
 
   void _applyFilters() {
     final query = _searchController.text.toLowerCase();
+    final hasQuery = query.isNotEmpty;
     setState(() {
-      final allEntries = [
-        ..._homeController.journalEntries,
-        ..._homeController.draftEntries,
-      ];
+      final filtered = <JournalEntry>[];
 
-      _filteredEntries = allEntries.where((entry) {
-        final content = entry.content.toPlainText().toLowerCase();
-        bool matchesQuery = content.contains(query);
+      for (final list in [_homeController.journalEntries, _homeController.draftEntries]) {
+        for (final entry in list) {
+          if (_isBookmarked && !entry.isBookmarked) continue;
+          if (_withMood && entry.moodIndex == null) continue;
+          if (_withLocation && entry.location == null) continue;
+          if (_isReflection && !entry.isReflection) continue;
+          if (_isDraft && !entry.isDraft) continue;
 
-        if (_isBookmarked && !entry.isBookmarked) {
-          return false;
-        }
-        if (_isTextOnly &&
-            (entry.galleryImages.isNotEmpty ||
+          if (_isTextOnly || _isMediaOnly) {
+            final hasMedia = entry.galleryImages.isNotEmpty ||
                 entry.cameraPhotos.isNotEmpty ||
                 entry.galleryAudios.isNotEmpty ||
-                entry.recordings.isNotEmpty)) {
-          return false;
-        }
-        if (_isMediaOnly &&
-            (entry.galleryImages.isEmpty &&
-                entry.cameraPhotos.isEmpty &&
-                entry.galleryAudios.isEmpty &&
-                entry.recordings.isEmpty)) {
-          return false;
-        }
-        if (_withMood && entry.moodIndex == null) return false;
-        if (_withLocation && entry.location == null) return false;
-        if (_isReflection && !entry.isReflection) return false;
-        if (_isDraft && !entry.isDraft) return false;
+                entry.recordings.isNotEmpty;
+            if (_isTextOnly && hasMedia) continue;
+            if (_isMediaOnly && !hasMedia) continue;
+          }
 
-        return matchesQuery;
-      }).toList();
+          if (hasQuery) {
+            final text = (_homeController.plainTextCache[entry.id] ??
+                    entry.content.toPlainText())
+                .toLowerCase();
+            if (!text.contains(query)) continue;
+          }
+
+          filtered.add(entry);
+        }
+      }
+
+      _filteredEntries = filtered;
 
       // Apply Sorting Logic
       _filteredEntries.sort((a, b) {
@@ -233,14 +239,16 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
             systemNavigationBarColor: appThemeColors.grey7,
             systemNavigationBarIconBrightness: iconBrightness,
           ),
-          backgroundColor: appThemeColors.grey7,
+          backgroundColor: Colors.transparent,
           elevation: 0,
+          scrolledUnderElevation: 0,
           title: Text(
-            AppConstants.excludeEntries,
+            AppConstants.excludeEntries.tr,
             style: TextStyle(
               color: appThemeColors.grey10,
+              fontSize: 17.sp,
               fontFamily: AppConstants.font,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w600,
               letterSpacing: -0.2,
             ),
           ),
@@ -248,7 +256,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
           surfaceTintColor: Colors.transparent,
           iconTheme: IconThemeData(color: appThemeColors.grey1),
           leading: IconButton(
-            icon: Icon(Icons.close, color: appThemeColors.grey10),
+            icon: Icon(Icons.close_rounded, color: appThemeColors.grey10),
             onPressed: _handleClose, // Triggers confirmation dialog logic
           ),
           actions: [
@@ -259,7 +267,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
                 Navigator.pop(context);
               },
               child: Text(
-                AppConstants.save,
+                AppConstants.save.tr,
                 style: TextStyle(
                   color: appThemeColors.primary,
                   fontFamily: AppConstants.font,
@@ -283,7 +291,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
                           fontFamily: AppConstants.font,
                           letterSpacing: -0.2),
                       decoration: InputDecoration(
-                        hintText: AppConstants.searchJournalsHint,
+                        hintText: AppConstants.searchJournalsHint.tr,
                         hintStyle: TextStyle(
                             color: appThemeColors.grey3,
                             fontFamily: AppConstants.font,
@@ -327,18 +335,21 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16.r),
                           ),
-                          position: RelativeRect.fromLTRB(
-                            position.dx - 150.w,
-                            position.dy + renderBox.size.height + 8.h,
-                            MediaQuery.of(context).size.width - (position.dx + renderBox.size.width),
-                            position.dy + renderBox.size.height + 200.h,
+                          position: RelativeRect.fromRect(
+                            Rect.fromLTWH(
+                              position.dx,
+                              position.dy + renderBox.size.height + 8.h,
+                              renderBox.size.width,
+                              renderBox.size.height,
+                            ),
+                            Offset.zero & MediaQuery.of(context).size,
                           ),
                           items: [
-                            _buildSortMenuItem(SortOption.none, 'Default', appThemeColors),
+                            _buildSortMenuItem(SortOption.none, AppConstants.sortDefault.tr, appThemeColors),
                             PopupMenuDivider(height: 1, color: appThemeColors.grey6),
-                            _buildSortMenuItem(SortOption.mutedFirst, 'Muted first', appThemeColors),
+                            _buildSortMenuItem(SortOption.mutedFirst, AppConstants.sortMutedFirst.tr, appThemeColors),
                             PopupMenuDivider(height: 1, color: appThemeColors.grey6),
-                            _buildSortMenuItem(SortOption.unmutedFirst, 'Unmuted first', appThemeColors),
+                            _buildSortMenuItem(SortOption.unmutedFirst, AppConstants.sortUnmutedFirst.tr, appThemeColors),
                           ],
                         ).then((option) {
                           if (option != null) {
@@ -366,49 +377,49 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
                 child: Wrap(
                   spacing: 8.w,
                   children: [
-                    _buildFilterChip(AppConstants.bookmark, _isBookmarked,
+                    _buildFilterChip(AppConstants.bookmark.tr, _isBookmarked,
                             (selected) {
                           setState(() {
                             _isBookmarked = selected;
                             _applyFilters();
                           });
                         }),
-                    _buildFilterChip(AppConstants.reflection, _isReflection,
+                    _buildFilterChip(AppConstants.reflection.tr, _isReflection,
                             (selected) {
                           setState(() {
                             _isReflection = selected;
                             _applyFilters();
                           });
                         }),
-                    _buildFilterChip(AppConstants.drafts, _isDraft,
+                    _buildFilterChip(AppConstants.drafts.tr, _isDraft,
                             (selected) {
                           setState(() {
                             _isDraft = selected;
                             _applyFilters();
                           });
                         }),
-                    _buildFilterChip(AppConstants.textOnly, _isTextOnly,
+                    _buildFilterChip(AppConstants.textOnly.tr, _isTextOnly,
                             (selected) {
                           setState(() {
                             _isTextOnly = selected;
                             _applyFilters();
                           });
                         }),
-                    _buildFilterChip(AppConstants.withMedia, _isMediaOnly,
+                    _buildFilterChip(AppConstants.withMedia.tr, _isMediaOnly,
                             (selected) {
                           setState(() {
                             _isMediaOnly = selected;
                             _applyFilters();
                           });
                         }),
-                    _buildFilterChip(AppConstants.withMood, _withMood,
+                    _buildFilterChip(AppConstants.withMood.tr, _withMood,
                             (selected) {
                           setState(() {
                             _withMood = selected;
                             _applyFilters();
                           });
                         }),
-                    _buildFilterChip(AppConstants.withLocation, _withLocation,
+                    _buildFilterChip(AppConstants.withLocation.tr, _withLocation,
                             (selected) {
                           setState(() {
                             _withLocation = selected;
@@ -423,7 +434,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
               child: _filteredEntries.isEmpty
                   ? Center(
                 child: Text(
-                  AppConstants.noResultsFound,
+                  AppConstants.noResultsFound.tr,
                   style: TextStyle(
                     fontFamily: AppConstants.font,
                     letterSpacing: -0.2,
@@ -472,7 +483,7 @@ class _ExcludeEntriesBottomSheetState extends State<ExcludeEntriesBottomSheet> {
                               bottom: 16.h,
                               top: showYearDivider ? 0 : 8.h),
                           child: Text(
-                            DateFormat('MMMM').format(entry.createdAt),
+                            AppConstants.months[entry.createdAt.month - 1].tr,
                             style: TextStyle(
                               fontFamily: AppConstants.font,
                               fontWeight: FontWeight.w600,

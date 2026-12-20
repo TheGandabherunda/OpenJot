@@ -34,7 +34,7 @@ class BookmarksView extends GetView<HomeController> {
         surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: appThemeColors.grey1),
         title: Text(
-          AppConstants.bookmark,
+          AppConstants.bookmark.tr,
           style: TextStyle(
             fontFamily: AppConstants.font,
             color: appThemeColors.grey10,
@@ -53,7 +53,7 @@ class BookmarksView extends GetView<HomeController> {
         if (bookmarks.isEmpty) {
           return Center(
             child: Text(
-              AppConstants.noBookmarksYet,
+              AppConstants.noBookmarksYet.tr,
               style: TextStyle(
                 fontFamily: AppConstants.font,
                 letterSpacing: -0.2,
@@ -65,11 +65,13 @@ class BookmarksView extends GetView<HomeController> {
         }
         return ListView.separated(
           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+          addAutomaticKeepAlives: false,
           itemCount: bookmarks.length,
           separatorBuilder: (context, index) => SizedBox(height: 16.h),
           itemBuilder: (context, index) {
             final entry = bookmarks[index];
             return JournalTile(
+              key: ValueKey(entry.id),
               entry: entry,
               onTap: () {
                 showCupertinoModalBottomSheet(
@@ -78,6 +80,7 @@ class BookmarksView extends GetView<HomeController> {
                   backgroundColor: Colors.transparent,
                   builder: (modalContext) {
                     return SafeArea(
+                      bottom: false,
                       child: ReadJournalBottomSheet(entry: entry),
                     );
                   },

@@ -3,12 +3,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:get/get.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/services/hive_service.dart';
 import 'package:open_jot/app/modules/insights/insights_bottomsheet.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:timezone/data/latest_10y.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 @pragma('vm:entry-point')
@@ -49,6 +51,29 @@ class NotificationService {
   FlutterLocalNotificationsPlugin();
 
   static String? initialPayload;
+  Future<void>? _tzInitFuture;
+
+  Future<void> ensureTimezoneInitialized() {
+    return _tzInitFuture ??= _initTimezone();
+  }
+
+  Future<void> _initTimezone() async {
+    tz.initializeTimeZones();
+    try {
+      final tzInfo = await FlutterTimezone.getLocalTimezone();
+      String timeZoneName = tzInfo.identifier;
+
+      if (timeZoneName == 'Asia/Calcutta') {
+        timeZoneName = 'Asia/Kolkata';
+      }
+      tz.setLocalLocation(tz.getLocation(timeZoneName));
+    } catch (e) {
+      if (kDebugMode) {
+        print('Could not find location: $e. Falling back to UTC.');
+      }
+      tz.setLocalLocation(tz.getLocation('Etc/UTC'));
+    }
+  }
 
   Future<NotificationService> init() async {
     if (kDebugMode) {
@@ -145,6 +170,7 @@ class NotificationService {
   }
 
   Future<void> scheduleDailyJournalReminder(TimeOfDay time, {int id = 0}) async {
+    await ensureTimezoneInitialized();
     final tz.TZDateTime scheduledDateTime = _nextInstanceOfTime(time);
     if (kDebugMode) {
       print(
@@ -152,14 +178,14 @@ class NotificationService {
     }
     await flutterLocalNotificationsPlugin.zonedSchedule(
       id: id,
-      title: AppConstants.notificationTitle,
-      body: AppConstants.notificationBody,
+      title: AppConstants.notificationTitle.tr,
+      body: AppConstants.notificationBody.tr,
       scheduledDate: scheduledDateTime,
-      notificationDetails: const NotificationDetails(
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           AppConstants.notificationChannelId,
-          AppConstants.notificationChannelName,
-          channelDescription: AppConstants.notificationChannelDescription,
+          AppConstants.notificationChannelName.tr,
+          channelDescription: AppConstants.notificationChannelDescription.tr,
           importance: Importance.max,
           priority: Priority.high,
         ),
@@ -183,13 +209,15 @@ class NotificationService {
     if (kDebugMode) {
       print("[NotificationService] Cancelling all daily reminders.");
     }
-    await flutterLocalNotificationsPlugin.cancel(id: 0); // Old single reminder
-    for (int i = 0; i < 20; i++) {
-      await flutterLocalNotificationsPlugin.cancel(id: 1000 + i);
-    }
+    await Future.wait([
+      flutterLocalNotificationsPlugin.cancel(id: 0), // Old single reminder
+      for (int i = 0; i < 20; i++)
+        flutterLocalNotificationsPlugin.cancel(id: 1000 + i),
+    ]);
   }
 
   Future<void> ensureRemindersScheduled() async {
+    await ensureTimezoneInitialized();
     final hiveService = Get.find<HiveService>();
     final times = hiveService.reminderTimes;
     if (times.isNotEmpty) {
@@ -207,12 +235,17 @@ class NotificationService {
 
     try {
       final hiveService = Get.find<HiveService>();
+      if (!hiveService.isJournalsBoxOpen) {
+        return;
+      }
       if (!hiveService.onThisDay) {
         if (kDebugMode) {
           print("[NotificationService] 'On This Day' is disabled. Skipping check.");
         }
         return;
       }
+
+      await ensureTimezoneInitialized();
 
       final now = DateTime.now();
       final todayStr = "${now.year}-${now.month}-${now.day}";
@@ -273,16 +306,17 @@ class NotificationService {
         print("[NotificationService] Scheduling 'On This Day' for $scheduledDateTime");
       }
 
-      String title = AppConstants.onThisDayNotificationTitle;
+      String title = AppConstants.onThisDayNotificationTitle.tr;
       String body;
       String? largeIconPath;
 
       final bool hasMedia = memories.any((e) => e.cameraPhotos.isNotEmpty || e.galleryImages.isNotEmpty);
 
       if (memories.length == 1) {
-        body = hasMedia
-            ? AppConstants.onThisDaySingleEntryWithMedia
-            : AppConstants.onThisDaySingleEntry;
+        body = (hasMedia
+                ? AppConstants.onThisDaySingleEntryWithMedia
+                : AppConstants.onThisDaySingleEntry)
+            .tr;
         if (hasMedia) {
           final entryWithMedia = memories.firstWhere((e) => e.cameraPhotos.isNotEmpty || e.galleryImages.isNotEmpty);
           if (entryWithMedia.cameraPhotos.isNotEmpty) {
@@ -290,8 +324,9 @@ class NotificationService {
           }
         }
       } else {
-        body = AppConstants.onThisDayMultipleEntries;
-        title = AppConstants.onThisDayGroupedNotification.replaceFirst('%d', memories.length.toString());
+        body = AppConstants.onThisDayMultipleEntries.tr;
+        title = AppConstants.onThisDayGroupedNotification.tr
+            .replaceFirst('%d', memories.length.toString());
       }
 
       final payload = jsonEncode({
@@ -301,8 +336,8 @@ class NotificationService {
 
       final androidDetails = AndroidNotificationDetails(
         AppConstants.onThisDayChannelId,
-        AppConstants.onThisDayChannelName,
-        channelDescription: AppConstants.onThisDayChannelDescription,
+        AppConstants.onThisDayChannelName.tr,
+        channelDescription: AppConstants.onThisDayChannelDescription.tr,
         importance: Importance.max,
         priority: Priority.high,
         largeIcon: largeIconPath != null ? FilePathAndroidBitmap(largeIconPath) : null,

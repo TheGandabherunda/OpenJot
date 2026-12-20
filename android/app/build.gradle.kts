@@ -16,17 +16,13 @@ plugins {
 
 android {
     namespace = "org.thegandabherunda.openjot"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = "27.0.12077973"
+    compileSdk = 37
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
         isCoreLibraryDesugaringEnabled = true
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
     }
 
     lint {
@@ -54,7 +50,9 @@ android {
 
     buildTypes {
         getByName("release") {
-            signingConfig = signingConfigs.getByName("release")
+            if (keystoreProperties.isNotEmpty()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -67,6 +65,12 @@ android {
             }
         }
     }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 flutter {
@@ -75,4 +79,31 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+}
+
+// Keep app-*-release.apk intact for Flutter CLI, while also emitting
+// versioned copies (e.g. OpenJot-v2.0.0-arm64-v8a-release.apk) locally.
+val releaseVersionName = flutter.versionName
+val releaseApkDir = layout.buildDirectory.dir("outputs/apk/release")
+val flutterApkDir = layout.buildDirectory.dir("outputs/flutter-apk")
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val srcDir = releaseApkDir.get().asFile
+        val dstDir = flutterApkDir.get().asFile
+        dstDir.mkdirs()
+        srcDir.listFiles()
+            ?.filter { it.isFile && it.name.startsWith("app-") && it.name.endsWith("-release.apk") }
+            ?.forEach { apk ->
+                val targetName = "OpenJot-v$releaseVersionName-${apk.name.removePrefix("app-")}"
+                apk.copyTo(dstDir.resolve(targetName), overwrite = true)
+            }
+        val singleApk = srcDir.resolve("app-release.apk")
+        if (singleApk.isFile) {
+            singleApk.copyTo(
+                dstDir.resolve("OpenJot-v$releaseVersionName-release.apk"),
+                overwrite = true,
+            )
+        }
+    }
 }

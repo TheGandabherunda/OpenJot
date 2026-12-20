@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:image/image.dart' as img; // Left safely for compilation compatibility
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -12,6 +10,7 @@ import 'package:get/get.dart';
 import 'package:get_thumbnail_video/video_thumbnail.dart';
 import 'package:intl/intl.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
+import 'package:open_jot/app/core/widgets/app_alert_dialog.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:open_jot/app/modules/write_journal/write_journal_bottom_sheet.dart';
 import 'package:open_jot/app/utils/custom_toast.dart';
@@ -23,8 +22,10 @@ import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 
 import '../services/hive_service.dart';
 import '../constants.dart';
+import '../translations/app_translations.dart';
 import '../models/journal_entry.dart';
 import '../theme.dart';
+import 'journal_card_grid.dart';
 
 class JournalTile extends StatefulWidget {
   final JournalEntry entry;
@@ -60,8 +61,6 @@ class _JournalTileState extends State<JournalTile> {
   final GlobalKey _menuKey = GlobalKey();
   final HomeController _homeController = Get.find<HomeController>();
 
-  static const List<Map<String, String>> _moods = AppConstants.moods;
-
   @override
   void initState() {
     super.initState();
@@ -78,6 +77,7 @@ class _JournalTileState extends State<JournalTile> {
       expand: true,
       backgroundColor: Colors.transparent,
       builder: (context) => SafeArea(
+        bottom: false,
         child: WriteJournalBottomSheet(entry: widget.entry),
       ),
     );
@@ -140,37 +140,25 @@ class _JournalTileState extends State<JournalTile> {
   }
 
   void _onDeletePressed() {
-    showCupertinoDialog(
+    showAppAlertDialog<void>(
       context: context,
-      builder: (BuildContext ctx) {
-        return CupertinoAlertDialog(
-          title: const Text(
-            AppConstants.pleaseConfirm,
-          ),
-          content: const Text(
-            AppConstants.confirmDeleteJournalEntry,
-          ),
-          actions: [
-            CupertinoDialogAction(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-              },
-              isDefaultAction: false,
-              isDestructiveAction: false,
-              child: const Text(AppConstants.cancel),
-            ),
-            CupertinoDialogAction(
-              onPressed: () {
-                Get.find<HomeController>().deleteJournalEntry(widget.entry.id);
-                Navigator.of(ctx).pop();
-              },
-              isDefaultAction: true,
-              isDestructiveAction: true,
-              child: const Text(AppConstants.delete),
-            ),
-          ],
-        );
-      },
+      title: AppConstants.pleaseConfirm.tr,
+      message: AppConstants.confirmDeleteJournalEntry.tr,
+      actionsBuilder: (dialogContext) => [
+        AppAlertAction(
+          label: AppConstants.cancel.tr,
+          onPressed: () => Navigator.pop(dialogContext),
+        ),
+        AppAlertAction(
+          label: AppConstants.delete.tr,
+          isDefault: true,
+          isDestructive: true,
+          onPressed: () {
+            Get.find<HomeController>().deleteJournalEntry(widget.entry.id);
+            Navigator.pop(dialogContext);
+          },
+        ),
+      ],
     );
   }
 
@@ -205,11 +193,14 @@ class _JournalTileState extends State<JournalTile> {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16.r),
       ),
-      position: RelativeRect.fromLTRB(
-        position.dx - renderBox.size.width * 2,
-        position.dy + renderBox.size.height,
-        position.dx,
-        position.dy + renderBox.size.height * 2,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(
+          position.dx,
+          position.dy + renderBox.size.height,
+          renderBox.size.width,
+          renderBox.size.height,
+        ),
+        Offset.zero & MediaQuery.of(context).size,
       ),
       items: [
         PopupMenuItem(
@@ -218,7 +209,7 @@ class _JournalTileState extends State<JournalTile> {
             children: [
               Icon(Icons.edit, color: appThemeColors.grey10),
               SizedBox(width: 8.w),
-              Text(AppConstants.edit,
+              Text(AppConstants.edit.tr,
                   style: TextStyle(
                       color: appThemeColors.grey10,
                       fontFamily: AppConstants.font,
@@ -243,8 +234,8 @@ class _JournalTileState extends State<JournalTile> {
               SizedBox(width: 8.w),
               Text(
                 widget.entry.isBookmarked
-                    ? AppConstants.removeBookmark
-                    : AppConstants.bookmark,
+                    ? AppConstants.removeBookmark.tr
+                    : AppConstants.bookmark.tr,
                 style: TextStyle(
                     color: appThemeColors.grey10,
                     fontFamily: AppConstants.font,
@@ -264,7 +255,7 @@ class _JournalTileState extends State<JournalTile> {
               Icon(Icons.share_outlined,
                   color: appThemeColors.grey10),
               SizedBox(width: 8.w),
-              Text(AppConstants.share,
+              Text(AppConstants.share.tr,
                   style: TextStyle(
 
                       color: appThemeColors.grey10,
@@ -284,7 +275,7 @@ class _JournalTileState extends State<JournalTile> {
               Icon(Icons.save_outlined,
                   color: appThemeColors.grey10),
               SizedBox(width: 8.w),
-              Text(AppConstants.saveAsPdf,
+              Text(AppConstants.saveAsPdf.tr,
                   style: TextStyle(
                       color: appThemeColors.grey10,
                       fontFamily: AppConstants.font,
@@ -303,7 +294,7 @@ class _JournalTileState extends State<JournalTile> {
               Icon(Icons.delete_outline_outlined,
                   color: appThemeColors.error),
               SizedBox(width: 8.w),
-              Text(AppConstants.delete,
+              Text(AppConstants.delete.tr,
                   style: TextStyle(
                       color: appThemeColors.error,
                       fontFamily: AppConstants.font,
@@ -321,7 +312,7 @@ class _JournalTileState extends State<JournalTile> {
       } else if (value == 'share') {
         _onSharePressed();
       } else if (value == 'pdf') {
-        final loadingToast = CustomToast.showLoadingToast('Generating PDF...');
+        final loadingToast = CustomToast.showLoadingToast(AppConstants.generatingPdf.tr);
         try {
           await PdfGenerator.generateAndSharePdf(widget.entry);
         } catch (e, stack) {
@@ -365,8 +356,6 @@ class _JournalTileContent extends StatelessWidget {
     required this.onMenuPressed,
   });
 
-  static final DateFormat _tileDateFormat = DateFormat('MMM d  •  h:mm a');
-
   @override
   Widget build(BuildContext context) {
     final appThemeColors = AppTheme.colorsOf(context);
@@ -374,6 +363,8 @@ class _JournalTileContent extends StatelessWidget {
         entry.cameraPhotos.isNotEmpty;
     final hasAudio = entry.galleryAudios.isNotEmpty ||
         entry.recordings.isNotEmpty;
+    final hasTopCard =
+        hasMedia || entry.moodIndex != null || entry.location != null || hasAudio;
     final tileColor = backgroundColor ?? appThemeColors.grey6;
 
     return GestureDetector(
@@ -385,86 +376,91 @@ class _JournalTileContent extends StatelessWidget {
         ),
         child:
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Container(
-            padding: EdgeInsets.all(2.w),
-            decoration: BoxDecoration(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(16.r),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (hasMedia)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(0.w, 0.h, 0.w,
-                        (plainText.isNotEmpty || hasAudio) ? 8.h : 0.h),
-                    child: _buildMediaPreview(context, entry),
-                  ),
-                if (hasAudio)
-                  Padding(
-                    padding: EdgeInsets.only(
-                        bottom: plainText.isNotEmpty ? 8.h : 0),
-                    child: _buildAudioPreviews(context, entry),
-                  ),
-                if (plainText.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(10.w,
-                        (hasMedia || hasAudio) ? 2.h : 12.h, 10.w, 8.h),
-                    child: Directionality(
-                      textDirection: entry.useRtl
-                          ? ui.TextDirection.rtl
-                          : ui.TextDirection.ltr,
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          plainText,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: entry.useRtl
-                              ? TextAlign.right
-                              : TextAlign.left,
-                          style: TextStyle(
-                            fontFamily: AppConstants.font,
-                            fontWeight: FontWeight.w500,
-                            fontSize: 16.sp,
-                            color: appThemeColors.grey10,
-                            letterSpacing: -0.2,
-                          ),
+        Padding(
+          padding: EdgeInsets.all(2.w),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (hasTopCard)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(0.w, 0.h, 0.w,
+                      plainText.isNotEmpty ? 8.h : 0.h),
+                  child: _buildMediaPreview(context, entry),
+                ),
+              if (plainText.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(10.w,
+                      hasTopCard ? 2.h : 12.h, 10.w, 8.h),
+                  child: Directionality(
+                    textDirection: entry.useRtl
+                        ? ui.TextDirection.rtl
+                        : ui.TextDirection.ltr,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text(
+                        plainText,
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: entry.useRtl
+                            ? TextAlign.right
+                            : TextAlign.left,
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          fontWeight: FontWeight.w500,
+                          fontSize: 16.sp,
+                          color: appThemeColors.grey10,
+                          letterSpacing: -0.2,
                         ),
                       ),
                     ),
                   ),
-                if (entry.tags.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(10.w, 0, 10.w, 8.h),
+                ),
+              if (entry.tags.isNotEmpty)
+                Builder(builder: (context) {
+                  final brightness = Theme.of(context).brightness;
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      10.w,
+                      plainText.isNotEmpty ? 0 : (hasTopCard ? 10.h : 12.h),
+                      10.w,
+                      8.h,
+                    ),
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Row(
-                        children: entry.tags.map((tag) => Padding(
-                          padding: EdgeInsets.only(right: 6.w),
-                          child: Container(
-                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
-                            decoration: BoxDecoration(
-                              color: AppTheme.getTagBaseColor(tag, Theme.of(context).brightness),
-                              borderRadius: BorderRadius.circular(12.r),
-                            ),
-                            child: Text(
-                              tag,
-                              style: TextStyle(
-                                color: AppTheme.getTagLightColor(tag, Theme.of(context).brightness),
-                                fontSize: 11.sp,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: AppConstants.font,
+                        children: entry.tags.map((tag) {
+                          final baseColor =
+                              AppTheme.getTagBaseColor(tag, brightness);
+                          final lightColor =
+                              AppTheme.getTagLightColor(tag, brightness);
+                          return Padding(
+                            padding: EdgeInsetsDirectional.only(end: 6.w),
+                            child: Container(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 8.w, vertical: 2.h),
+                              decoration: BoxDecoration(
+                                color: baseColor,
+                                borderRadius: BorderRadius.circular(12.r),
+                              ),
+                              child: Text(
+                                tag,
+                                style: TextStyle(
+                                  color: lightColor,
+                                  fontSize: 11.sp,
+                                  fontWeight: FontWeight.w600,
+                                  fontFamily: AppConstants.font,
+                                ),
                               ),
                             ),
-                          ),
-                        )).toList(),
+                          );
+                        }).toList(),
                       ),
                     ),
-                  ),
-              ],
-            ),
+                  );
+                }),
+            ],
           ),
+        ),
           SizedBox(height: 8.h),
           Container(
             padding: EdgeInsetsGeometry.fromLTRB(2.w, 4.h, 2.w, 0.h),
@@ -491,240 +487,20 @@ class _JournalTileContent extends StatelessWidget {
   Widget _buildMediaPreview(BuildContext context, JournalEntry entry) {
     final allMedia = [
       ...entry.galleryImages,
-      ...entry.cameraPhotos
+      ...entry.cameraPhotos,
     ];
-    if (allMedia.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final double spacing = 2.w;
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayColor =
-    (isDark ? appThemeColors.grey7 : appThemeColors.grey10)
-        .withOpacity(0.6);
-    final onOverlayColor =
-    isDark ? appThemeColors.grey10 : appThemeColors.grey7;
-
-    Widget buildMediaContainer(dynamic media, {Widget? overlay}) {
-      return Container(
-        decoration: BoxDecoration(
-          border: Border.all(color: appThemeColors.grey3, width: 1.w),
-          borderRadius: BorderRadius.circular(14.r),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(14.r),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              MediaThumbnail(media: media),
-              if (overlay != null) overlay,
-            ],
-          ),
-        ),
-      );
-    }
-
-    Widget content;
-    if (allMedia.length == 1) {
-      content = SizedBox(
-        height: 250.h,
-        width: double.infinity,
-        child: buildMediaContainer(allMedia[0]),
-      );
-    } else if (allMedia.length == 2) {
-      content = SizedBox(
-        height: 250.h,
-        child: Row(
-          children: [
-            Expanded(child: buildMediaContainer(allMedia[0])),
-            SizedBox(width: spacing),
-            Expanded(child: buildMediaContainer(allMedia[1])),
-          ],
-        ),
-      );
-    } else {
-      Widget? thirdImageOverlay;
-      if (allMedia.length > 3) {
-        thirdImageOverlay = ClipRRect(
-          borderRadius: BorderRadius.circular(14.r),
-          child: Container(
-            color: overlayColor,
-            child: Center(
-              child: Text(
-                '+${allMedia.length - 3}',
-                style: TextStyle(
-                    color: onOverlayColor,
-                    fontSize: 32.sp,
-                    fontFamily: AppConstants.font,
-                    fontWeight: FontWeight.w500,
-                    decoration: TextDecoration.none,
-                    letterSpacing: -0.2),
-              ),
-            ),
-          ),
-        );
-      }
-
-      content = SizedBox(
-        height: 250.h,
-        child: Row(
-          children: [
-            AspectRatio(
-              aspectRatio: 1.0,
-              child: buildMediaContainer(allMedia[0]),
-            ),
-            SizedBox(width: spacing),
-            Expanded(
-              child: Column(
-                children: [
-                  Expanded(child: buildMediaContainer(allMedia[1])),
-                  SizedBox(height: spacing),
-                  Expanded(
-                    child: buildMediaContainer(
-                      allMedia[2],
-                      overlay: thirdImageOverlay,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-    return content;
-  }
-
-  Widget _buildAudioPreviews(BuildContext context, JournalEntry entry) {
-    return Column(
-      children: [
-        _buildGalleryAudioPreview(context, entry),
-        _buildRecordingsPreview(context, entry),
-      ],
-    );
-  }
-
-  String _formatPreviewDuration(Duration duration) {
-    if (duration == Duration.zero) {
-      return AppConstants.emptyDuration;
-    }
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
-    final seconds = twoDigits(duration.inSeconds.remainder(60));
-    return '$minutes:$seconds';
-  }
-
-  Widget _buildGalleryAudioPreview(BuildContext context, JournalEntry entry) {
-    if (entry.galleryAudios.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final appThemeColors = AppTheme.colorsOf(context);
-    return Column(
-      children: entry.galleryAudios.map((audio) {
-        return Padding(
-          padding: EdgeInsets.only(bottom: 4.h),
-          child: Container(
-            height: 40.h,
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(horizontal: 12.w),
-            decoration: BoxDecoration(
-              color: appThemeColors.grey5,
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.music_note_rounded,
-                    color: appThemeColors.grey1, size: 24.sp),
-                SizedBox(width: 8.w),
-                Expanded(
-                  child: Text(
-                    audio.title ?? AppConstants.audioTrack,
-                    style: TextStyle(
-                      color: appThemeColors.grey10,
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w600,
-                      decoration: TextDecoration.none,
-                      overflow: TextOverflow.ellipsis,
-                      fontFamily: AppConstants.font,
-                      letterSpacing: -0.2,
-                    ),
-                    maxLines: 1,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _buildRecordingsPreview(BuildContext context, JournalEntry entry) {
-    if (entry.recordings.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final appThemeColors = AppTheme.colorsOf(context);
-    return Column(
-      children: entry.recordings.map((recording) {
-        return Padding(
-          padding: EdgeInsets.only(bottom: 4.h),
-          child: Container(
-            height: 50.h,
-            width: double.infinity,
-            padding: EdgeInsets.symmetric(horizontal: 12.w),
-            decoration: BoxDecoration(
-              color: appThemeColors.grey5,
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.music_note_rounded,
-                  color: appThemeColors.grey1,
-                  size: 28.sp,
-                ),
-                SizedBox(width: 12.w),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        recording.name,
-                        style: TextStyle(
-                          color: appThemeColors.grey10,
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w600,
-                          decoration: TextDecoration.none,
-                          overflow: TextOverflow.ellipsis,
-                          fontFamily: AppConstants.font,
-                          letterSpacing: -0.2,
-                        ),
-                        maxLines: 1,
-                      ),
-                      Text(
-                        _formatPreviewDuration(recording.duration),
-                        style: TextStyle(
-                          color: appThemeColors.grey1,
-                          fontSize: 12.sp,
-                          decoration: TextDecoration.none,
-                          fontFamily: AppConstants.font,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      }).toList(),
+    return JournalCardGrid(
+      mediaItems: allMedia,
+      location: entry.location,
+      moodIndex: entry.moodIndex,
+      galleryAudios: entry.galleryAudios,
+      recordings: entry.recordings,
     );
   }
 
   Widget _buildFooter(AppThemeColors appThemeColors, BuildContext context) {
+    final hasFooterBadges =
+        entry.isReflection || entry.isDraft || entry.isBookmarked;
     return Padding(
         padding: EdgeInsets.fromLTRB(10.w, 4.h, 10.w, 8.h),
         // [FIXED] Removed highly expensive `IntrinsicHeight` which causes heavy speculative layout thrashing per tile.
@@ -732,106 +508,95 @@ class _JournalTileContent extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Row(
-              children: [
-                Text(
-                  _tileDateFormat.format(entry.createdAt),
-                  style: TextStyle(
-                    fontFamily: AppConstants.font,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14.sp,
-                    color: footerTextColor ?? appThemeColors.grey3,
-                    letterSpacing: -0.2,
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '${AppTranslations.formatDate(entry.createdAt, 'MMM d')}  •  ${AppTranslations.formatJm(entry.createdAt)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontWeight: FontWeight.w500,
+                        fontSize: 14.sp,
+                        color: footerTextColor ?? appThemeColors.grey3,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
                   ),
-                ),
-                // [FIXED] Replaced `VerticalDivider` (which requires IntrinsicHeight) with a fixed Container.
-                Container(
-                  width: 1.w,
-                  height: 16.h,
-                  color: dividerColor ?? appThemeColors.grey5,
-                  margin: EdgeInsets.symmetric(horizontal: 8.w),
-                ),
-                Row(
-                  children: [
-                    if (entry.isReflection)
-                      Container(
-                        margin: EdgeInsets.only(
-                            right: entry.moodIndex != null || entry.isDraft ? 8.w : 0),
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 8.w, vertical: 2.h),
-                        decoration: BoxDecoration(
-                          color: reflectionBackground ??
-                              appThemeColors.grey5,
-                          borderRadius: BorderRadius.circular(24.r),
-                        ),
-                        child: Text(
-                          AppConstants.reflection,
-                          style: TextStyle(
-                            color: appThemeColors.grey10,
-                            fontSize: 12.sp,
-                            fontFamily: AppConstants.font,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.2,
+                  // [FIXED] Replaced `VerticalDivider` (which requires IntrinsicHeight) with a fixed Container.
+                  if (hasFooterBadges) ...[
+                    Container(
+                      width: 1.w,
+                      height: 16.h,
+                      color: dividerColor ?? appThemeColors.grey5,
+                      margin: EdgeInsets.symmetric(horizontal: 8.w),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (entry.isReflection)
+                          Container(
+                            margin: EdgeInsetsDirectional.only(
+                              end: entry.isDraft ? 8.w : 0,
+                            ),
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 8.w, vertical: 2.h),
+                            decoration: BoxDecoration(
+                              color: reflectionBackground ??
+                                  appThemeColors.grey5,
+                              borderRadius: BorderRadius.circular(24.r),
+                            ),
+                            child: Text(
+                              AppConstants.reflection.tr,
+                              style: TextStyle(
+                                color: appThemeColors.grey10,
+                                fontSize: 12.sp,
+                                fontFamily: AppConstants.font,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    if (entry.isDraft)
-                      Container(
-                        margin: EdgeInsets.only(
-                            right: entry.moodIndex != null ? 8.w : 0),
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 8.w, vertical: 2.h),
-                        decoration: BoxDecoration(
-                          color: reflectionBackground ??
-                              appThemeColors.grey5,
-                          borderRadius: BorderRadius.circular(24.r),
-                        ),
-                        child: Text(
-                          AppConstants.draft,
-                          style: TextStyle(
-                            color: appThemeColors.grey10,
-                            fontSize: 12.sp,
-                            fontFamily: AppConstants.font,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: -0.2,
+                        if (entry.isDraft)
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 8.w, vertical: 2.h),
+                            decoration: BoxDecoration(
+                              color: reflectionBackground ??
+                                  appThemeColors.grey5,
+                              borderRadius: BorderRadius.circular(24.r),
+                            ),
+                            child: Text(
+                              AppConstants.draft.tr,
+                              style: TextStyle(
+                                color: appThemeColors.grey10,
+                                fontSize: 12.sp,
+                                fontFamily: AppConstants.font,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    if (entry.moodIndex != null)
-                      Obx(() {
-                        final rasterizedImage = homeController.moodImages[entry.moodIndex!];
-                        if (rasterizedImage != null) {
-                          return RawImage(
-                            image: rasterizedImage,
-                            width: 22.w,
-                            height: 22.h,
-                            filterQuality: ui.FilterQuality.high,
-                          );
-                        }
-                        return RepaintBoundary(
-                          child: SvgPicture.asset(
-                            _JournalTileState._moods[entry.moodIndex!]['svg']!,
-                            width: 22.w,
-                            height: 22.h,
+                        if (entry.isBookmarked)
+                          Padding(
+                            padding: EdgeInsetsDirectional.only(
+                              start: entry.isReflection || entry.isDraft
+                                  ? 8.w
+                                  : 0,
+                            ),
+                            child: Icon(
+                              Icons.bookmark_rounded,
+                              color: appThemeColors.grey2,
+                              size: 22.w,
+                            ),
                           ),
-                        );
-                      }),
-                    if (entry.isBookmarked)
-                      Padding(
-                        padding: EdgeInsets.only(
-                            left: entry.moodIndex != null ||
-                                entry.isReflection || entry.isDraft
-                                ? 8.w
-                                : 0),
-                        child: Icon(
-                          Icons.bookmark_rounded,
-                          color: appThemeColors.grey2,
-                          size: 22.w,
-                        ),
-                      ),
+                      ],
+                    ),
                   ],
-                ),
-              ],
+                ],
+              ),
             ),
             if (showMenuIcon)
               GestureDetector(
@@ -853,14 +618,23 @@ class _JournalTileContent extends StatelessWidget {
 // 2. Used highly performant native rendering (`cacheWidth: 300`) to avoid jitter during CustomScrollView rendering.
 class MediaThumbnail extends StatefulWidget {
   final dynamic media; // Can be AssetEntity or CapturedPhoto
+  final int maxDecodeSize;
 
-  const MediaThumbnail({super.key, required this.media});
+  const MediaThumbnail({
+    super.key,
+    required this.media,
+    this.maxDecodeSize = 350,
+  });
 
   @override
   State<MediaThumbnail> createState() => _MediaThumbnailState();
 }
 
 class _MediaThumbnailState extends State<MediaThumbnail> {
+  static final Map<String, String> _resolvedVideoThumbCache =
+      <String, String>{};
+  static const int _maxCachedVideoThumbs = 64;
+
   bool _isVideo = false;
   String? _imagePath;
   bool _isAssetEntity = false;
@@ -886,6 +660,13 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
     return p.join(tempDir.path, '$fileName.thumb.jpg');
   }
 
+  void _rememberVideoThumb(String videoPath, String thumbPath) {
+    if (_resolvedVideoThumbCache.length >= _maxCachedVideoThumbs) {
+      _resolvedVideoThumbCache.remove(_resolvedVideoThumbCache.keys.first);
+    }
+    _resolvedVideoThumbCache[videoPath] = thumbPath;
+  }
+
   void _initMedia() {
     _isAssetEntity = widget.media is AssetEntity;
 
@@ -899,7 +680,12 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
       _isVideo = _isVideoFile(path);
 
       if (_isVideo) {
-        _loadVideoThumbnail(path);
+        final cached = _resolvedVideoThumbCache[path];
+        if (cached != null) {
+          _imagePath = cached;
+        } else {
+          _loadVideoThumbnail(path);
+        }
       } else {
         // Skips async block entirely for local images captured from within the app
         _imagePath = path;
@@ -914,8 +700,7 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
     final thumbFile = File(thumbPath);
 
     if (await thumbFile.exists()) {
-      // Use Image.file with cache constraints instead of Image.memory(data)
-      // to let the engine manage memory more efficiently.
+      _rememberVideoThumb(path, thumbPath);
       if (mounted) {
         setState(() {
           _imagePath = thumbPath;
@@ -925,11 +710,12 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
       try {
         final data = await VideoThumbnail.thumbnailData(
           video: path,
-          maxWidth: 300,
-          quality: 50, // Reduced quality for faster generation and smaller footprint
+          maxWidth: 400,
+          quality: 75,
         );
         if (data != null) {
           await thumbFile.writeAsBytes(data);
+          _rememberVideoThumb(path, thumbPath);
           if (mounted) {
             setState(() {
               _imagePath = thumbPath;
@@ -956,28 +742,34 @@ class _MediaThumbnailState extends State<MediaThumbnail> {
   @override
   Widget build(BuildContext context) {
     Widget? imageContent;
+    final int decodeSize = widget.maxDecodeSize;
 
     if (_isAssetEntity) {
       imageContent = Image(
         image: AssetEntityImageProvider(
           widget.media as AssetEntity,
           isOriginal: false,
-          thumbnailSize: const ThumbnailSize.square(200), // Slightly reduced for even more smoothness
+          thumbnailSize: ThumbnailSize.square(decodeSize),
           thumbnailFormat: ThumbnailFormat.jpeg,
         ),
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => Container(color: AppTheme.colorsOf(context).grey4),
+        errorBuilder: (context, error, stackTrace) =>
+            ColoredBox(color: AppTheme.colorsOf(context).grey4),
       );
-    } else {
-      if (_imagePath != null) {
-        imageContent = Image.file(
-          File(_imagePath!),
-          fit: BoxFit.cover,
-          gaplessPlayback: true,
-          cacheWidth: 350, // Slightly reduced for even more smoothness
-        );
-      }
+    } else if (_imagePath != null) {
+      imageContent = Image(
+        image: ResizeImage(
+          FileImage(File(_imagePath!)),
+          width: decodeSize,
+          height: decodeSize,
+          policy: ResizeImagePolicy.fit,
+        ),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) =>
+            ColoredBox(color: AppTheme.colorsOf(context).grey4),
+      );
     }
 
     if (imageContent != null) {

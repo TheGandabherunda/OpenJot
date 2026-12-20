@@ -1,18 +1,25 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/core/constants.dart';
+import 'package:open_jot/app/core/open_reflect_strings.dart';
+import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/modules/settings/about_screen.dart';
+import 'package:open_jot/app/modules/settings/language_bottomsheet.dart';
 import 'package:open_jot/app/modules/settings/settings_controller.dart';
 import 'package:open_jot/app/modules/settings/terms_and_conditions_screen.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/theme.dart';
-import 'reminders_bottomsheet.dart';
+import '../../utils/mood_helper.dart';
 import 'exclude_entries_bottomsheet.dart';
+import 'mood_colors_bottomsheet.dart';
+import 'privacy_policy_screen.dart';
+import 'reminders_bottomsheet.dart';
+import 'widgets/grouped_settings_components.dart';
+import 'widgets/auto_delete_drafts_tile.dart';
 
 class SettingsBottomSheet extends StatefulWidget {
   const SettingsBottomSheet({super.key});
@@ -22,8 +29,10 @@ class SettingsBottomSheet extends StatefulWidget {
 }
 
 class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
-  final SettingsScreenController controller = Get.put(SettingsScreenController());
-  String _appVersion = AppConstants.loading;
+  final SettingsScreenController controller =
+      Get.put(SettingsScreenController());
+  String _appVersion = AppConstants.loading.tr;
+  final ValueNotifier<int> _moodDotsRevision = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -31,388 +40,133 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
     _getAppVersion();
   }
 
+  @override
+  void dispose() {
+    _moodDotsRevision.dispose();
+    super.dispose();
+  }
+
   Future<void> _getAppVersion() async {
-    final packageInfo = await PackageInfo.fromPlatform();
-    setState(() {
-      _appVersion = packageInfo.version;
-    });
-  }
-
-  void _showThemeSelectionBottomSheet() {
-    final appThemeColors = AppTheme.colorsOf(context);
-    Get.bottomSheet(
-      Container(
-        padding: const EdgeInsets.symmetric(vertical: 16.0),
-        decoration: BoxDecoration(
-          color: appThemeColors.grey5,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(16.0),
-            topRight: Radius.circular(16.0),
-          ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              AppConstants.changeTheme,
-              style: TextStyle(
-                fontSize: 16.sp,
-                letterSpacing: -0.2,
-                color: appThemeColors.grey10,
-                fontWeight: FontWeight.bold,
-                fontFamily: AppConstants.font,
-              ),
-            ),
-            ListTile(
-              title: Text(AppConstants.themeLight,
-                  style: TextStyle(
-                      letterSpacing: -0.2,
-                      color: appThemeColors.grey10,
-                      fontFamily: AppConstants.font)),
-              onTap: () {
-                controller.changeTheme(AppConstants.themeLight);
-                Get.back();
-              },
-              trailing: Obx(() =>
-              controller.theme.value == AppConstants.themeLight
-                  ? Icon(Icons.check_rounded, color: appThemeColors.primary)
-                  : const SizedBox.shrink()),
-            ),
-            Divider(color: appThemeColors.grey4, height: 1),
-            ListTile(
-              title: Text(AppConstants.themeDark,
-                  style: TextStyle(
-                      letterSpacing: -0.2,
-                      color: appThemeColors.grey10,
-                      fontFamily: AppConstants.font)),
-              onTap: () {
-                controller.changeTheme(AppConstants.themeDark);
-                Get.back();
-              },
-              trailing: Obx(() =>
-              controller.theme.value == AppConstants.themeDark
-                  ? Icon(Icons.check_rounded, color: appThemeColors.primary)
-                  : const SizedBox.shrink()),
-            ),
-            Divider(color: appThemeColors.grey4, height: 1),
-            ListTile(
-              title: Text(AppConstants.themeSystem,
-                  style: TextStyle(
-                      letterSpacing: -0.2,
-                      color: appThemeColors.grey10,
-                      fontFamily: AppConstants.font)),
-              onTap: () {
-                controller.changeTheme(AppConstants.themeSystem);
-                Get.back();
-              },
-              trailing: Obx(() =>
-              controller.theme.value == AppConstants.themeSystem
-                  ? Icon(Icons.check_rounded, color: appThemeColors.primary)
-                  : const SizedBox.shrink()),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showAutoDeleteOptions() {
-    showCupertinoModalPopup(
-      context: context,
-      builder: (BuildContext context) => CupertinoActionSheet(
-        title: const Text(AppConstants.autoDeleteDrafts,
-            style: TextStyle(fontFamily: AppConstants.font)),
-        actions: <CupertinoActionSheetAction>[
-          CupertinoActionSheetAction(
-            child: const Text(AppConstants.days7,
-                style: TextStyle(fontFamily: AppConstants.font)),
-            onPressed: () {
-              controller.setAutoDeleteDrafts(7);
-              Navigator.pop(context);
-            },
-          ),
-          CupertinoActionSheetAction(
-            child: const Text(AppConstants.never,
-                style: TextStyle(fontFamily: AppConstants.font)),
-            onPressed: () {
-              controller.setAutoDeleteDrafts(-1);
-              Navigator.pop(context);
-            },
-          ),
-          CupertinoActionSheetAction(
-            child: const Text(AppConstants.custom,
-                style: TextStyle(fontFamily: AppConstants.font)),
-            onPressed: () {
-              Navigator.pop(context);
-              _showCustomDaysDialog();
-            },
-          ),
-        ],
-        cancelButton: CupertinoActionSheetAction(
-          isDefaultAction: true,
-          onPressed: () {
-            Navigator.pop(context);
-          },
-          child: const Text(AppConstants.cancel,
-              style: TextStyle(fontFamily: AppConstants.font)),
-        ),
-      ),
-    );
-  }
-
-  void _showCustomDaysDialog() {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final textController = TextEditingController();
-
-    showCupertinoDialog(
-        context: context,
-        builder: (context) {
-          return CupertinoAlertDialog(
-            title: const Text(AppConstants.enterCustomDays),
-            content: Padding(
-              padding: EdgeInsets.only(top: 8.h),
-              child: CupertinoTextField(
-                controller: textController,
-                keyboardType: TextInputType.number,
-                placeholder: AppConstants.customDaysExample,
-                style: TextStyle(
-                    color: appThemeColors.grey10, fontFamily: AppConstants.font),
-                padding: EdgeInsets.all(12.w),
-                decoration: BoxDecoration(
-                  color: appThemeColors.grey6,
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-              ),
-            ),
-            actions: [
-              CupertinoDialogAction(
-                child: const Text(AppConstants.cancel),
-                onPressed: () => Navigator.pop(context),
-              ),
-              CupertinoDialogAction(
-                isDefaultAction: true,
-                child: const Text(AppConstants.save),
-                onPressed: () {
-                  final val = int.tryParse(textController.text.trim());
-                  if (val != null && val > 0) {
-                    controller.setAutoDeleteDrafts(val);
-                  }
-                  Navigator.pop(context);
-                },
-              ),
-            ],
-          );
-        });
-  }
-
-  void _showHideStatsOptions() {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isPitchBlack = controller.pitchBlack.value;
-
-    final tileBackgroundColor = isPitchBlack
-        ? (isDark
-        ? Colors.white.withOpacity(0.05)
-        : Colors.black.withOpacity(0.03))
-        : appThemeColors.grey5;
-
-    showCupertinoDialog(
-      context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: Text(AppConstants.hideStats,
-            style: TextStyle(
-                fontFamily: AppConstants.font, color: appThemeColors.grey10)),
-        content: Padding(
-          padding: EdgeInsets.only(top: 12.h),
-          child: Material(
-            color: Colors.transparent,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Obx(
-                      () => _buildDialogTile(
-                    label: AppConstants.hideHomeStats,
-                    value: controller.hideHomeStats.value,
-                    onChanged: controller.toggleHideHomeStats,
-                    appThemeColors: appThemeColors,
-                    backgroundColor: tileBackgroundColor,
-                    showDivider: true,
-                  ),
-                ),
-                Obx(
-                      () => _buildDialogTile(
-                    label: AppConstants.hideInsightsStats,
-                    value: controller.hideInsightsStats.value,
-                    onChanged: controller.toggleHideInsightsStats,
-                    appThemeColors: appThemeColors,
-                    backgroundColor: tileBackgroundColor,
-                    showDivider: false,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          CupertinoDialogAction(
-            child: Text(AppConstants.done,
-                style: TextStyle(
-                    fontFamily: AppConstants.font,
-                    color: appThemeColors.primary)),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDialogTile({
-    required String label,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-    required dynamic appThemeColors,
-    required Color backgroundColor,
-    required bool showDivider,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: EdgeInsets.symmetric(vertical: 4.h),
-      decoration: BoxDecoration(
-        color: Colors.transparent,
-        border: showDivider
-            ? Border(
-          bottom: BorderSide(
-              color: appThemeColors.grey4.withOpacity(0.4), width: 1.w),
-        )
-            : null,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontFamily: AppConstants.font,
-                fontSize: 16.sp,
-                fontWeight: FontWeight.w500,
-                color: appThemeColors.grey10,
-              ),
-            ),
-          ),
-          Transform.scale(
-            scale: 0.9,
-            child: Switch(
-              value: value,
-              onChanged: onChanged,
-              activeColor: appThemeColors.primary,
-            ),
-          ),
-        ],
-      ),
-    );
+    try {
+      final packageInfo = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() {
+        _appVersion = packageInfo.version;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _appVersion = '1.0.0';
+      });
+    }
   }
 
   void _showImportOptionsBottomSheet() {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isPitchBlack = controller.pitchBlack.value;
-
-    final sheetBackgroundColor = isPitchBlack
-        ? (isDark ? Colors.black : Colors.white)
-        : appThemeColors.grey5;
-
     showCupertinoModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       expand: true,
-      builder: (context) => Material(
-        color: Colors.transparent,
-        child: Container(
-          padding: EdgeInsets.symmetric(vertical: 20.h, horizontal: 20.w),
-          decoration: BoxDecoration(
-            color: sheetBackgroundColor,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(20.r),
-              topRight: Radius.circular(20.r),
-            ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              // Handle bar
-              Container(
-                width: 40.w,
-                height: 4.h,
-                margin: EdgeInsets.only(bottom: 20.h),
-                decoration: BoxDecoration(
-                  color: appThemeColors.grey3,
-                  borderRadius: BorderRadius.circular(2.r),
+      builder: (_) => SafeArea(
+        bottom: false,
+        child: Builder(
+          builder: (modalContext) => Obx(() {
+            final appThemeColors = AppTheme.colorsOf(modalContext);
+            final isDark = Theme.of(modalContext).brightness == Brightness.dark;
+            final palette = GroupedSettingsPalette.resolve(
+              modalContext,
+              isPitchBlack: controller.pitchBlack.value,
+              usePurpleTint: controller.purpleTint.value,
+            );
+            return Scaffold(
+              backgroundColor: palette.sheetBackground,
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                surfaceTintColor: Colors.transparent,
+                centerTitle: true,
+                leading: _buildCircularCloseButton(
+                  palette: palette,
+                  onPressed: () => Navigator.of(modalContext).pop(),
+                ),
+                title: Text(
+                  AppConstants.importFromAnotherApp.tr,
+                  style: TextStyle(
+                    color: palette.primaryText,
+                    fontSize: 17.sp,
+                    fontWeight: FontWeight.w600,
+                    fontFamily: AppConstants.font,
+                    letterSpacing: -0.2,
+                  ),
                 ),
               ),
-              Text(
-                AppConstants.importFromAnotherApp,
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  letterSpacing: -0.2,
-                  color: appThemeColors.grey10,
-                  fontWeight: FontWeight.bold,
-                  fontFamily: AppConstants.font,
-                ),
-              ),
-              SizedBox(height: 24.h),
-              GridView.count(
-                shrinkWrap: true,
-                crossAxisCount: 3,
-                mainAxisSpacing: 16.h,
-                crossAxisSpacing: 16.w,
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  _buildImportGridItem(
-                    title: "Daily You",
-                    icon: Icons.folder_zip_rounded,
-                    onTap: () {
-                      Navigator.pop(context);
-                      controller.importFromDailyYou();
-                    },
-                  ),
-                  _buildImportGridItem(
-                    title: "Ask Support",
-                    icon: Icons.contact_support_rounded,
-                    onTap: () {
-                      Navigator.pop(context);
-                      controller.launchURL(
-                          'https://github.com/TheGandabherunda/OpenJot/discussions/15');
-                    },
-                  ),
-                ],
-              ),
-              const Spacer(),
-              Container(
-                padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 24.h),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.info_outline,
-                        color: appThemeColors.primary.withOpacity(0.6),
-                        size: 20.w),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Text(
-                        "Other app formats may not support all features. If you encounter issues or formats change, please raise an issue report so we can fix it.",
-                        style: TextStyle(
-                          fontSize: 13.sp,
-                          color: appThemeColors.grey10.withOpacity(0.7),
-                          height: 1.4,
-                          fontFamily: AppConstants.font,
+              body: Padding(
+                padding: EdgeInsets.symmetric(vertical: 20.h, horizontal: 20.w),
+                child: Column(
+                  children: <Widget>[
+                    GridView.count(
+                      shrinkWrap: true,
+                      crossAxisCount: 3,
+                      mainAxisSpacing: 16.h,
+                      crossAxisSpacing: 16.w,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        _buildImportGridItem(
+                          title: 'Daily You',
+                          icon: Icons.folder_zip_rounded,
+                          palette: palette,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.pop(modalContext);
+                            controller.importFromDailyYou();
+                          },
                         ),
+                        _buildImportGridItem(
+                          title: AppConstants.askSupport.tr,
+                          icon: Icons.contact_support_rounded,
+                          palette: palette,
+                          isDark: isDark,
+                          onTap: () {
+                            Navigator.pop(modalContext);
+                            controller.launchURL(
+                              'https://github.com/TheGandabherunda/OpenJot/discussions/15',
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 16.w, vertical: 24.h),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            color: appThemeColors.primary.withValues(alpha: 0.7),
+                            size: 20.w,
+                          ),
+                          SizedBox(width: 12.w),
+                          Expanded(
+                            child: Text(
+                              AppConstants.importSupportNote.tr,
+                              style: TextStyle(
+                                fontSize: 13.sp,
+                                color: palette.secondaryText,
+                                height: 1.4,
+                                fontFamily: AppConstants.font,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
+            );
+          }),
         ),
       ),
     );
@@ -420,85 +174,33 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
 
   Widget _buildImportGridItem({
     required String title,
-    String? iconPath,
     IconData? icon,
-    String? format,
+    required GroupedSettingsPalette palette,
+    required bool isDark,
     VoidCallback? onTap,
-    bool isPlaceholder = false,
   }) {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isPitchBlack = controller.pitchBlack.value;
-
-    final itemBackgroundColor = isPitchBlack
-        ? (isDark
-        ? Colors.white.withOpacity(0.05)
-        : Colors.black.withOpacity(0.03))
-        : appThemeColors.grey4.withOpacity(0.3);
-
-    final iconContainerColor = isPitchBlack
-        ? (isDark
-        ? Colors.white.withOpacity(0.1)
-        : Colors.black.withOpacity(0.05))
-        : (isPlaceholder ? appThemeColors.grey3 : appThemeColors.grey5);
-
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16.r),
+      borderRadius: BorderRadius.circular(18.r),
       child: Container(
         decoration: BoxDecoration(
-          color: itemBackgroundColor,
-          borderRadius: BorderRadius.circular(16.r),
-          border: Border.all(
-              color: isPitchBlack
-                  ? appThemeColors.grey4.withOpacity(0.2)
-                  : appThemeColors.grey4,
-              width: 1.w),
+          color: palette.cardBackground,
+          borderRadius: BorderRadius.circular(18.r),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Stack(
-              alignment: Alignment.bottomRight,
-              children: [
-                Container(
-                  padding: EdgeInsets.all(12.w),
-                  decoration: BoxDecoration(
-                    color: iconContainerColor,
-                    shape: BoxShape.circle,
-                    boxShadow: isPitchBlack
-                        ? null
-                        : [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
-                        blurRadius: 4,
-                        offset: const Offset(0, 2),
-                      ),
-                    ],
-                  ),
-                  child: iconPath != null
-                      ? Image.asset(iconPath, width: 32.w, height: 32.h)
-                      : Icon(icon ?? Icons.help_outline,
-                      color: appThemeColors.grey10, size: 32.w),
-                ),
-                if (format != null)
-                  Container(
-                    padding:
-                    EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
-                    decoration: BoxDecoration(
-                      color: appThemeColors.primary,
-                      borderRadius: BorderRadius.circular(4.r),
-                    ),
-                    child: Text(
-                      format,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 8.sp,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-              ],
+            Container(
+              padding: EdgeInsets.all(12.w),
+              decoration: BoxDecoration(
+                color: palette.controlTrack,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon ?? Icons.help_outline,
+                color: palette.primaryText,
+                size: 30.w,
+              ),
             ),
             SizedBox(height: 8.h),
             Text(
@@ -506,7 +208,7 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.sp,
-                color: appThemeColors.grey10,
+                color: palette.primaryText,
                 fontWeight: FontWeight.w500,
                 fontFamily: AppConstants.font,
               ),
@@ -517,240 +219,155 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
     );
   }
 
-  Widget _buildListTile({
-    required String title,
-    required IconData icon,
-    required dynamic appThemeColors,
-    required Color backgroundColor,
-    required Color textColor,
-    Widget? trailing,
-    VoidCallback? onTap,
-    bool showDivider = true,
+  Widget _buildCircularCloseButton({
+    required GroupedSettingsPalette palette,
+    required VoidCallback onPressed,
   }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        border: showDivider
-            ? Border(
-          bottom: BorderSide(
-              color: appThemeColors.grey4.withOpacity(0.4),
-              width: 1.w),
-        )
-            : null,
-      ),
-      child: ListTile(
-        leading: Icon(icon, color: textColor),
-        title: Text(title,
-            style: TextStyle(
-                color: textColor,
-                fontWeight: FontWeight.w500,
-                letterSpacing: -0.2,
-                fontFamily: AppConstants.font)),
-        trailing: trailing,
-        onTap: onTap,
+    return Padding(
+      padding: EdgeInsets.all(8.w),
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.badgeFill,
+          shape: BoxShape.circle,
+        ),
+        child: IconButton(
+          padding: EdgeInsets.zero,
+          icon: Icon(
+            Icons.close_rounded,
+            color: palette.primaryText,
+            size: 20.sp,
+          ),
+          onPressed: onPressed,
+        ),
       ),
     );
   }
 
+  String _themeLabel(String code) {
+    switch (code) {
+      case AppConstants.themeLight:
+        return AppConstants.themeLight.tr;
+      case AppConstants.themeDark:
+        return AppConstants.themeDark.tr;
+      default:
+        return AppConstants.themeSystem.tr;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
 
     return Obx(() {
       final isPitchBlack = controller.pitchBlack.value;
-
-      final backgroundColor = isPitchBlack
-          ? (isDark ? Colors.black : Colors.white)
-          : appThemeColors.grey6;
-
-      final tileBackgroundColor = isPitchBlack
-          ? (isDark
-          ? Colors.white.withOpacity(0.05)
-          : Colors.black.withOpacity(0.03))
-          : appThemeColors.grey5;
-
-      final textColor = appThemeColors.grey10;
+      final usePurpleTint = controller.purpleTint.value;
+      final palette = GroupedSettingsPalette.resolve(
+        context,
+        isPitchBlack: isPitchBlack,
+        usePurpleTint: usePurpleTint,
+      );
 
       return Material(
+        color: palette.sheetBackground,
         child: Scaffold(
-          backgroundColor: backgroundColor,
+          backgroundColor: palette.sheetBackground,
           appBar: AppBar(
             backgroundColor: Colors.transparent,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            surfaceTintColor: Colors.transparent,
+            centerTitle: true,
+            leading: _buildCircularCloseButton(
+              palette: palette,
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                Navigator.of(context).pop();
+              },
+            ),
             title: Text(
-              AppConstants.settings,
+              AppConstants.settings.tr,
               style: TextStyle(
-                color: appThemeColors.grey10,
-                fontWeight: FontWeight.bold,
+                color: palette.primaryText,
+                fontSize: 17.sp,
+                fontWeight: FontWeight.w600,
                 fontFamily: AppConstants.font,
                 letterSpacing: -0.2,
               ),
             ),
-            centerTitle: true,
-            elevation: 0,
-            leading: IconButton(
-              icon: Icon(
-                Icons.close_rounded,
-                color: appThemeColors.grey10,
-              ),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
           ),
           body: ListView(
-            padding:
-            const EdgeInsets.symmetric(horizontal: 16.0, vertical: 20.0),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, bottomSafe + 28.h),
             children: [
-              // General Settings Section
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.0),
-                child: Column(
+              // 1. Reminders & Memories
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
                   children: [
-                    _buildListTile(
-                      title: AppConstants.dailyReminder,
+                    GroupedSettingsRow(
+                      title: AppConstants.dailyReminder.tr,
                       icon: Icons.notifications_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (controller.reminderTimes.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8.0),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8.0, vertical: 4.0),
-                                decoration: BoxDecoration(
-                                  color: appThemeColors.grey4,
-                                  borderRadius: BorderRadius.circular(20.0),
-                                ),
-                                child: Text(
-                                  "${controller.reminderTimes.length}",
-                                  style: TextStyle(
-                                    color: textColor,
-                                    fontSize: 14.sp,
-                                    letterSpacing: -0.4,
-                                    fontWeight: FontWeight.w500,
-                                    fontFamily: AppConstants.font,
-                                  ),
+                      palette: palette,
+                      trailing: controller.reminderTimes.isNotEmpty
+                          ? Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 9.w,
+                                vertical: 3.h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.badgeFill,
+                                borderRadius: BorderRadius.circular(20.r),
+                              ),
+                              child: Text(
+                                '${controller.reminderTimes.length}',
+                                style: TextStyle(
+                                  color: palette.primaryText,
+                                  fontSize: 13.5.sp,
+                                  fontWeight: FontWeight.w600,
+                                  fontFamily: AppConstants.font,
                                 ),
                               ),
-                            ),
-                          Icon(Icons.arrow_forward_ios_rounded,
-                              size: 16, color: appThemeColors.grey2),
-                        ],
-                      ),
+                            )
+                          : null,
                       onTap: () async {
                         final hasPermission = await controller
                             .checkAndRequestNotificationPermissions();
-                        if (hasPermission) {
+                        if (hasPermission && context.mounted) {
                           showCupertinoModalBottomSheet(
                             context: context,
-                            expand: false,
+                            expand: true,
                             backgroundColor: Colors.transparent,
-                            builder: (context) => const RemindersBottomSheet(),
+                            builder: (context) => const SafeArea(
+                              bottom: false,
+                              child: RemindersBottomSheet(),
+                            ),
                           );
                         }
                       },
                     ),
-                    _buildListTile(
-                      title: AppConstants.autoDeleteDrafts,
-                      icon: Icons.auto_delete_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: (() {
-                        final days = controller.autoDeleteDraftsDays.value;
-                        String display = days == -1
-                            ? AppConstants.never
-                            : (days == 7
-                            ? AppConstants.days7
-                            : "$days ${AppConstants.days}");
-                        return Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(display,
-                                style: TextStyle(
-                                    color: appThemeColors.grey2,
-                                    fontSize: 14.sp,
-                                    fontFamily: AppConstants.font)),
-                            SizedBox(width: 8.w),
-                            Icon(Icons.arrow_forward_ios_rounded,
-                                size: 16, color: appThemeColors.grey2),
-                          ],
-                        );
-                      })(),
-                      onTap: _showAutoDeleteOptions,
-                    ),
-                    _buildListTile(
-                      title: AppConstants.appLock,
-                      icon: Icons.lock_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      showDivider: controller.appLock.value,
-                      trailing: Switch(
-                        value: controller.appLock.value,
-                        onChanged: (bool value) {
-                          controller.toggleAppLock(value);
-                        },
-                        activeColor: appThemeColors.primary,
-                      ),
-                    ),
-                    if (controller.appLock.value)
-                      _buildListTile(
-                        title: AppConstants.changePin,
-                        icon: Icons.password_rounded,
-                        appThemeColors: appThemeColors,
-                        backgroundColor: tileBackgroundColor,
-                        textColor: textColor,
-                        onTap: controller.changePin,
-                        showDivider: false,
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // On This Day Section
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.0),
-                child: Column(
-                  children: [
-                    _buildListTile(
-                      title: AppConstants.onThisDay,
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.onThisDay.tr,
                       icon: Icons.history_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      showDivider: controller.onThisDay.value,
-                      trailing: Switch(
-                        value: controller.onThisDay.value,
-                        onChanged: controller.toggleOnThisDay,
-                        activeColor: appThemeColors.primary,
-                      ),
+                      palette: palette,
+                      value: controller.onThisDay.value,
+                      onChanged: controller.toggleOnThisDay,
                     ),
                     if (controller.onThisDay.value)
-                      _buildListTile(
-                        title: AppConstants.excludeEntries,
+                      GroupedSettingsRow(
+                        title: AppConstants.excludeEntries.tr,
                         icon: Icons.notifications_off_rounded,
-                        appThemeColors: appThemeColors,
-                        backgroundColor: tileBackgroundColor,
-                        textColor: textColor,
-                        trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                        showDivider: false,
+                        palette: palette,
                         onTap: () {
                           showCupertinoModalBottomSheet(
                             context: context,
                             expand: true,
                             backgroundColor: Colors.transparent,
                             builder: (context) => SafeArea(
+                              bottom: false,
                               child: ExcludeEntriesBottomSheet(
                                 initialExcludedIds:
-                                controller.excludedOnThisDayEntries,
-                                onSave: (ids) {
-                                  controller.updateExcludedEntries(ids);
-                                },
+                                    controller.excludedOnThisDayEntries,
+                                onSave: controller.updateExcludedEntries,
                               ),
                             ),
                           );
@@ -759,155 +376,508 @@ class _SettingsBottomSheetState extends State<SettingsBottomSheet> {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: 22.h),
 
-              // UI Customization Section
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.0),
-                child: Column(
+              // 2. Drafts (Inline Auto-delete Management)
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
                   children: [
-                    _buildListTile(
-                      title: AppConstants.hideStats,
-                      icon: Icons.visibility_off_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      showDivider: false,
-                      onTap: _showHideStatsOptions,
+                    AutoDeleteDraftsTile(
+                      days: controller.autoDeleteDraftsDays.value,
+                      palette: palette,
+                      onDaysChanged: (days, {debounceReload = false}) {
+                        controller.setAutoDeleteDrafts(
+                          days,
+                          showToast: false,
+                          debounceReload: debounceReload,
+                        );
+                      },
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: 22.h),
 
-              // Theme Section
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.0),
-                child: Column(
+              // 3. Encryption & Lock
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
                   children: [
-                    _buildListTile(
-                      title: AppConstants.theme,
-                      icon: Icons.style_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      onTap: _showThemeSelectionBottomSheet,
-                      showDivider: true,
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.databaseEncryption.tr,
+                      subtitle: AppConstants.databaseEncryptionDesc.tr,
+                      icon: Icons.enhanced_encryption_rounded,
+                      palette: palette,
+                      value: controller.dbEncryption.value,
+                      onChanged: controller.toggleDatabaseEncryption,
                     ),
-                    _buildListTile(
-                      title: AppConstants.pitchBlack,
-                      icon: Icons.nightlight_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: Switch(
-                        value: controller.pitchBlack.value,
-                        onChanged: (bool value) {
-                          controller.togglePitchBlack(value);
-                        },
-                        activeColor: appThemeColors.primary,
+                    if (controller.dbEncryption.value) ...[
+                      GroupedSettingsRow(
+                        title: AppConstants.changeMasterPassword.tr,
+                        icon: Icons.password_rounded,
+                        palette: palette,
+                        onTap: controller.changeMasterPassword,
                       ),
-                      showDivider: false,
-                    ),
+                      if (controller.canUseBiometrics.value)
+                        GroupedSettingsToggleRow(
+                          title: AppConstants.biometricUnlock.tr,
+                          icon: Icons.fingerprint_rounded,
+                          palette: palette,
+                          value: controller.biometricUnlock.value,
+                          onChanged: controller.toggleBiometricUnlock,
+                        ),
+                    ] else ...[
+                      GroupedSettingsToggleRow(
+                        title: AppConstants.appLock.tr,
+                        icon: Icons.lock_rounded,
+                        palette: palette,
+                        value: controller.appLock.value,
+                        onChanged: controller.toggleAppLock,
+                      ),
+                      if (controller.appLock.value)
+                        GroupedSettingsRow(
+                          title: AppConstants.changePin.tr,
+                          icon: Icons.password_rounded,
+                          palette: palette,
+                          onTap: controller.changePin,
+                        ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: 22.h),
 
-              // Backup & Restore Section
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.0),
-                child: Column(
+              // 4. Stats
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
                   children: [
-                    _buildListTile(
-                      title: AppConstants.backup,
-                      icon: Icons.cloud_upload_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      onTap: () => controller.backup(),
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.hideHomeStats.tr,
+                      icon: Icons.visibility_off_rounded,
+                      palette: palette,
+                      value: controller.hideHomeStats.value,
+                      onChanged: controller.toggleHideHomeStats,
                     ),
-                    _buildListTile(
-                      title: AppConstants.restore,
-                      icon: Icons.cloud_download_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      onTap: () => controller.restore(),
-                      showDivider: true,
-                    ),
-                    _buildListTile(
-                      title: AppConstants.importFromAnotherApp,
-                      icon: Icons.download_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      onTap: _showImportOptionsBottomSheet,
-                      showDivider: false,
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.hideInsightsStats.tr,
+                      icon: Icons.insights_rounded,
+                      palette: palette,
+                      value: controller.hideInsightsStats.value,
+                      onChanged: controller.toggleHideInsightsStats,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              SizedBox(height: 22.h),
 
-              // About Section
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12.0),
-                child: Column(
+              // OpenReflect: opens an activation sheet to enable or disable.
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
                   children: [
-                    _buildListTile(
-                      title: AppConstants.termsNConditions,
-                      icon: Icons.article_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      onTap: () =>
-                          Get.to(() => const TermsAndConditionsScreen()),
-                    ),
-                    _buildListTile(
-                      title: AppConstants.privacyPolicy,
-                      icon: Icons.policy_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
-                      onTap: () => controller.launchURL(
-                          'https://thegandabherunda.github.io/OpenJot/privacy_policy'),
-                    ),
-                    _buildListTile(
-                      title: AppConstants.about,
-                      icon: Icons.info_rounded,
-                      appThemeColors: appThemeColors,
-                      backgroundColor: tileBackgroundColor,
-                      textColor: textColor,
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 18),
-                      onTap: () => Get.to(() => const AboutScreen()),
-                      showDivider: false,
+                    GroupedSettingsRow(
+                      title: ReflectStrings.openReflect,
+                      titleBadge: Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 7.w,
+                          vertical: 2.h,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.badgeFill,
+                          borderRadius: BorderRadius.circular(999.r),
+                        ),
+                        child: Text(
+                          'Beta',
+                          style: TextStyle(
+                            fontFamily: AppConstants.font,
+                            fontSize: 10.5.sp,
+                            fontWeight: FontWeight.w600,
+                            height: 1.2,
+                            color: palette.badgeIcon.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ),
+                      subtitle: controller.openReflectSupported.value
+                          ? null
+                          : ReflectStrings.openReflectUnsupported.tr,
+                      icon: Icons.assistant_outlined,
+                      palette: palette,
+                      trailing: Text(
+                        controller.openReflectEnabled.value ? 'Enabled' : 'Disabled',
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          fontSize: 13.5.sp,
+                          fontWeight: FontWeight.w500,
+                          color: controller.openReflectEnabled.value
+                              ? palette.primary
+                              : palette.secondaryText,
+                        ),
+                      ),
+                      showChevron: controller.openReflectSupported.value,
+                      onTap: controller.openReflectSupported.value
+                          ? _showOpenReflectActivationSheet
+                          : null,
                     ),
                   ],
                 ),
               ),
-              SizedBox(
-                height: 48.h,
+              SizedBox(height: 22.h),
+
+              // 5. Appearance & Language
+              Obx(
+                () => GroupedSettingsSection(
+                  palette: palette,
+                  children: [
+                    GroupedSettingsSegmentedTile<String>(
+                      title: AppConstants.theme.tr,
+                      valueLabel: _themeLabel(controller.theme.value),
+                      icon: Icons.brightness_6_rounded,
+                      palette: palette,
+                      groupValue: controller.theme.value,
+                      options: {
+                        AppConstants.themeSystem: AppConstants.themeSystem.tr,
+                        AppConstants.themeLight: AppConstants.themeLight.tr,
+                        AppConstants.themeDark: AppConstants.themeDark.tr,
+                      },
+                      onChanged: (value) {
+                        controller.changeTheme(value, showToast: false);
+                      },
+                    ),
+                    GroupedSettingsRow(
+                      title: AppConstants.moodColors.tr,
+                      icon: Icons.palette_rounded,
+                      palette: palette,
+                      trailing: ValueListenableBuilder<int>(
+                        valueListenable: _moodDotsRevision,
+                        builder: (context, _, __) => Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(
+                            MoodHelper.palettes.length,
+                            (i) => Container(
+                              margin: EdgeInsetsDirectional.only(end: 3.w),
+                              width: 8.w,
+                              height: 8.w,
+                              decoration: BoxDecoration(
+                                color: MoodHelper.getAccentColor(i),
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      onTap: () {
+                        showCupertinoModalBottomSheet(
+                          context: context,
+                          expand: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (context) => const SafeArea(
+                            bottom: false,
+                            child: MoodColorsBottomSheet(),
+                          ),
+                        ).then((_) {
+                          if (mounted) _moodDotsRevision.value++;
+                        });
+                      },
+                    ),
+                    GroupedSettingsRow(
+                      title: AppConstants.language.tr,
+                      icon: Icons.language_rounded,
+                      palette: palette,
+                      trailing: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: 130.w),
+                        child: Text(
+                          AppTranslations.displayNameForCode(
+                            controller.localeCode.value,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.secondaryText,
+                            fontSize: 14.sp,
+                            fontFamily: AppConstants.font,
+                          ),
+                        ),
+                      ),
+                      onTap: () {
+                        showCupertinoModalBottomSheet(
+                          context: context,
+                          expand: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (context) => const SafeArea(
+                            bottom: false,
+                            child: LanguageBottomSheet(),
+                          ),
+                        );
+                      },
+                    ),
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.pitchBlack.tr,
+                      icon: Icons.nightlight_rounded,
+                      palette: palette,
+                      value: isPitchBlack,
+                      onChanged: controller.togglePitchBlack,
+                    ),
+                    GroupedSettingsToggleRow(
+                      title: AppConstants.purpleTint.tr,
+                      icon: Icons.tonality_rounded,
+                      palette: palette,
+                      value: usePurpleTint,
+                      onChanged: controller.togglePurpleTint,
+                    ),
+                  ],
+                ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 30.0),
-                child: Center(
-                  child: Text(
-                    'v • $_appVersion',
-                    style: TextStyle(
-                      letterSpacing: -0.4,
-                      color: appThemeColors.grey3,
-                      fontSize: 16,
-                      fontFamily: AppConstants.font,
+              SizedBox(height: 22.h),
+
+              // 6. Backup & Import
+              GroupedSettingsSection(
+                palette: palette,
+                children: [
+                  GroupedSettingsRow(
+                    title: AppConstants.backup.tr,
+                    icon: Icons.cloud_upload_rounded,
+                    palette: palette,
+                    onTap: () => controller.backup(),
+                  ),
+                  GroupedSettingsRow(
+                    title: AppConstants.restore.tr,
+                    icon: Icons.cloud_download_rounded,
+                    palette: palette,
+                    onTap: () => controller.restore(),
+                  ),
+                  GroupedSettingsRow(
+                    title: AppConstants.importFromAnotherApp.tr,
+                    icon: Icons.download_rounded,
+                    palette: palette,
+                    onTap: _showImportOptionsBottomSheet,
+                  ),
+                ],
+              ),
+              SizedBox(height: 22.h),
+
+              // 7. Legal & About
+              GroupedSettingsSection(
+                palette: palette,
+                children: [
+                  GroupedSettingsRow(
+                    title: AppConstants.termsNConditions.tr,
+                    icon: Icons.article_rounded,
+                    palette: palette,
+                    onTap: () => Get.to(() => const TermsAndConditionsScreen()),
+                  ),
+                  GroupedSettingsRow(
+                    title: AppConstants.privacyPolicy.tr,
+                    icon: Icons.policy_rounded,
+                    palette: palette,
+                    onTap: () => Get.to(() => const PrivacyPolicyScreen()),
+                  ),
+                  GroupedSettingsRow(
+                    title: AppConstants.about.tr,
+                    icon: Icons.info_rounded,
+                    palette: palette,
+                    onTap: () => Get.to(() => const AboutScreen()),
+                  ),
+                ],
+              ),
+              SizedBox(height: 28.h),
+
+              // Version Footer
+              Center(
+                child: Text(
+                  'v • $_appVersion',
+                  style: TextStyle(
+                    letterSpacing: -0.2,
+                    color: palette.secondaryText.withValues(alpha: 0.7),
+                    fontSize: 13.5.sp,
+                    fontWeight: FontWeight.w500,
+                    fontFamily: AppConstants.font,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    });
+  }
+
+  void _showOpenReflectActivationSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      sheetAnimationStyle: const AnimationStyle(
+        duration: Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic,
+        reverseDuration: Duration(milliseconds: 240),
+        reverseCurve: Curves.easeInCubic,
+      ),
+      builder: (_) => _OpenReflectActivationSheet(
+        currentlyEnabled: controller.openReflectEnabled.value,
+        onConfirm: (nextValue) => controller.toggleOpenReflect(nextValue),
+      ),
+    );
+  }
+}
+
+class _OpenReflectActivationSheet extends StatelessWidget {
+  final bool currentlyEnabled;
+  final ValueChanged<bool> onConfirm;
+
+  const _OpenReflectActivationSheet({
+    required this.currentlyEnabled,
+    required this.onConfirm,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = Get.find<SettingsScreenController>();
+    final closeSize = 36.w.clamp(32.0, 42.0);
+
+    return Obx(() {
+      final palette = GroupedSettingsPalette.resolve(
+        context,
+        isPitchBlack: controller.pitchBlack.value,
+        usePurpleTint: controller.purpleTint.value,
+      );
+      final appColors = AppTheme.colorsOf(context);
+      final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
+      final nextEnabled = !currentlyEnabled;
+      final buttonBg = currentlyEnabled
+          ? Theme.of(context).colorScheme.error
+          : palette.primary;
+      final buttonFg = currentlyEnabled
+          ? Theme.of(context).colorScheme.onError
+          : appColors.onPrimary;
+
+      return Material(
+        color: palette.sheetBackground,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 20.h + bottomSafe),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36.w,
+                  height: 4.h,
+                  margin: EdgeInsets.only(bottom: 12.h),
+                  decoration: BoxDecoration(
+                    color: palette.divider,
+                    borderRadius: BorderRadius.circular(2.r),
+                  ),
+                ),
+              ),
+              Row(
+                children: [
+                  Tooltip(
+                    message:
+                        MaterialLocalizations.of(context).closeButtonTooltip,
+                    child: Material(
+                      color: palette.badgeFill,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          Navigator.of(context).pop();
+                        },
+                        customBorder: const CircleBorder(),
+                        child: SizedBox(
+                          width: closeSize,
+                          height: closeSize,
+                          child: Icon(
+                            Icons.close_rounded,
+                            color: palette.primaryText,
+                            size: 19.sp,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
+                  Expanded(
+                    child: Text(
+                      ReflectStrings.openReflect,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 17.sp,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: palette.primaryText,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: closeSize),
+                ],
+              ),
+              SizedBox(height: 16.h),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SettingsInfoCard(
+                        palette: palette,
+                        icon: Icons.psychology_alt_outlined,
+                        title: 'On-device AI journaling guide',
+                        body:
+                            '${ReflectStrings.aiDisclosure.tr} Designed for adult personal reflection (18+ recommended)—not a human, licensed professional, medical advice, or emergency care.',
+                      ),
+                      SizedBox(height: 10.h),
+                      SettingsInfoCard(
+                        palette: palette,
+                        icon: Icons.lock_outline_rounded,
+                        title: ReflectStrings.privacyTitle.tr,
+                        body: ReflectStrings.privacyBody.tr,
+                      ),
+                      SizedBox(height: 10.h),
+                      SettingsInfoCard(
+                        palette: palette,
+                        icon: Icons.touch_app_outlined,
+                        title: 'How to open OpenReflect',
+                        body:
+                            'Once enabled, open OpenReflect from the Home menu or by holding the + button.',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: 18.h),
+              FilledButton(
+                onPressed: () {
+                  HapticFeedback.lightImpact();
+                  onConfirm(nextEnabled);
+                  Navigator.of(context).pop();
+                },
+                style: FilledButton.styleFrom(
+                  elevation: 0,
+                  backgroundColor: buttonBg,
+                  foregroundColor: buttonFg,
+                  minimumSize: Size(double.infinity, 50.h),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18.r),
+                  ),
+                  textStyle: TextStyle(
+                    fontFamily: AppConstants.font,
+                    fontSize: 15.5.sp,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: Text(
+                  currentlyEnabled
+                      ? 'Disable OpenReflect'
+                      : 'Enable OpenReflect',
                 ),
               ),
             ],

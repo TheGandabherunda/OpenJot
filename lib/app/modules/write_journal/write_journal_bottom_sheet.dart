@@ -1,10 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' as quill;
 import 'package:flutter_quill/quill_delta.dart' as quill;
@@ -18,8 +18,13 @@ import 'package:open_jot/app/core/services/hive_service.dart';
 import 'package:open_jot/app/core/models/journal_entry.dart';
 import 'package:open_jot/app/core/services/permission_service.dart';
 import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/core/translations/app_translations.dart';
+import 'package:open_jot/app/core/widgets/app_alert_dialog.dart';
 import 'package:open_jot/app/core/widgets/custom_button.dart';
-import 'package:open_jot/app/core/widgets/journal_tile.dart';
+import 'package:open_jot/app/core/widgets/custom_datetime_picker.dart';
+import 'package:open_jot/app/core/widgets/journal_card_grid.dart';
+import 'package:open_jot/app/core/widgets/journal_quill_styles.dart';
+import 'package:open_jot/app/core/widgets/segmented_datetime_pill.dart';
 import 'package:open_jot/app/core/widgets/text_styling_toolbar.dart';
 import 'package:open_jot/app/core/widgets/write_journal_toolbar.dart';
 import 'package:open_jot/app/core/widgets/write_journal_toolbar_content.dart';
@@ -31,7 +36,6 @@ import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart' hide LatLng;
 import 'package:shimmer/shimmer.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 
 class WriteJournalBottomSheet extends StatefulWidget {
@@ -43,6 +47,14 @@ class WriteJournalBottomSheet extends StatefulWidget {
     this.sharedVideoPaths,
     this.sharedAudioPaths,
     this.isFromReflection = false,
+    this.initialDate,
+    this.initialIsCustomDate = false,
+    this.initialMoodIndex,
+    this.initialLocation,
+    this.initialGalleryImages,
+    this.initialCameraPhotos,
+    this.initialGalleryAudios,
+    this.initialRecordings,
   });
 
   final JournalEntry? entry;
@@ -51,6 +63,14 @@ class WriteJournalBottomSheet extends StatefulWidget {
   final List<String>? sharedVideoPaths;
   final List<String>? sharedAudioPaths;
   final bool isFromReflection;
+  final DateTime? initialDate;
+  final bool initialIsCustomDate;
+  final int? initialMoodIndex;
+  final SelectedLocation? initialLocation;
+  final List<AssetEntity>? initialGalleryImages;
+  final List<CapturedPhoto>? initialCameraPhotos;
+  final List<AssetEntity>? initialGalleryAudios;
+  final List<RecordedAudio>? initialRecordings;
 
   @override
   WriteJournalBottomSheetState createState() => WriteJournalBottomSheetState();
@@ -59,34 +79,45 @@ class WriteJournalBottomSheet extends StatefulWidget {
 enum _SheetTransitionState { none, opening, open }
 
 class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   late quill.QuillController _quillController;
   final _focusNode = FocusNode();
   final _sheetController = DraggableScrollableController();
   final _editorScrollController = ScrollController();
   final _mainScrollController = ScrollController();
   final _textFieldKey = GlobalKey();
-  final _dateMenuKey = GlobalKey();
-  final _locationMenuKey = GlobalKey();
   final _tagController = TextEditingController();
   final GlobalKey<WriteJournalToolbarContentState> _contentKey = GlobalKey();
 
+  late final AnimationController _sheetAnimController;
+  late final CurvedAnimation _sheetSlideCurve;
+  StreamSubscription<quill.DocChange>? _docChangesSub;
+  bool _isClosingSheet = false;
+
+  static final RegExp _urlRegExp = RegExp(
+    r'((https?://)|(www\.))\S+',
+    caseSensitive: false,
+  );
+  static final RegExp _emailRegExp = RegExp(
+    r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}',
+    caseSensitive: false,
+  );
+  static final RegExp _phoneRegExp = RegExp(
+    r'(\+?\d{1,3}[-.\s]?)?(\(?\d{3}\)?[-.\s]?){1,2}\d{4,}',
+    caseSensitive: false,
+  );
+
   DateTime _selectedDate = DateTime.now();
-  bool _isCustomDate = false;
   bool _isBookmarked = false;
   bool _isDraggableSheetActive = false;
   IconData? _selectedToolbarIcon;
   bool _openingSheetViaToolbar = false;
   double? _activeSheetMinSize;
   double? _activeSheetInitialSize;
+  double _bodyHeight = 0.0;
   bool _isFormatting = false;
   bool _wasKeyboardVisible = false;
   bool _isShowingDiscardDialog = false;
-  bool _isMapMaximized = false;
-
-  // Track keyboard transition to trigger smooth animations
-  double _previousKeyboardHeight = 0.0;
-  bool _isKeyboardClosing = false;
 
   List<AssetEntity> _previewImages = [];
   List<CapturedPhoto> _previewPhotos = [];
@@ -104,11 +135,17 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
   final bool _allowPop = false;
   bool _isSavedOrDiscarded = false;
 
-  static const double _maxChildSize = 0.78;
+  static const double _toolbarReservedHeight = 96.0;
   static const double _minFractionWithoutKeyboard = 0.2;
-  static const double _initialFractionWithoutKeyboard = 0.38;
   static const double _keyboardVisibleMinFractionFactor = 1.0;
-  static const double _keyboardVisibleInitialFractionFactor = 1.0;
+
+  double _fullSheetFraction([double? bodyHeight]) {
+    final availableHeight =
+        bodyHeight ?? (_bodyHeight > 0 ? _bodyHeight : MediaQuery.of(context).size.height);
+    if (availableHeight <= 0) return 0.75;
+    return ((availableHeight - _toolbarReservedHeight.h) / availableHeight)
+        .clamp(0.55, 0.75);
+  }
 
   static const List<IconData> _toolbarIcons = [
     Icons.image_rounded,
@@ -118,12 +155,20 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     Icons.sentiment_satisfied_rounded,
   ];
 
-  static const List<Map<String, String>> _moods = AppConstants.moods;
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _sheetAnimController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 360),
+      reverseDuration: const Duration(milliseconds: 240),
+    );
+    _sheetSlideCurve = CurvedAnimation(
+      parent: _sheetAnimController,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    );
     _initializeState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Future.delayed(const Duration(milliseconds: 400), () {
@@ -186,10 +231,26 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
       _previewAudios = List.from(entry.galleryAudios);
       _previewRecordings = List.from(entry.recordings);
       _tags = List.from(entry.tags);
-      _isCustomDate = true;
     } else {
       _currentEntryId = const Uuid().v4();
       _quillController = quill.QuillController.basic();
+      if (widget.initialDate != null) {
+        _selectedDate = widget.initialDate!;
+      }
+      _selectedMoodIndex = widget.initialMoodIndex;
+      _selectedLocation = widget.initialLocation;
+      if (widget.initialGalleryImages != null) {
+        _previewImages = List.from(widget.initialGalleryImages!);
+      }
+      if (widget.initialCameraPhotos != null) {
+        _previewPhotos = List.from(widget.initialCameraPhotos!);
+      }
+      if (widget.initialGalleryAudios != null) {
+        _previewAudios = List.from(widget.initialGalleryAudios!);
+      }
+      if (widget.initialRecordings != null) {
+        _previewRecordings = List.from(widget.initialRecordings!);
+      }
       final initialContent = widget.initialText ?? '';
       if (initialContent.isNotEmpty) {
         final delta = quill.Delta()
@@ -204,9 +265,26 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     }
 
     _quillController.addListener(() {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      if (_focusNode.hasFocus) {
+        final isAtEnd = _quillController.selection.extentOffset >=
+            _quillController.document.length - 1;
+        if (isAtEnd) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _mainScrollController.hasClients) {
+              unawaited(
+                _mainScrollController.animateTo(
+                  _mainScrollController.position.maxScrollExtent,
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOut,
+                ),
+              );
+            }
+          });
+        }
+      }
     });
-    _quillController.document.changes.listen(_handleTextChange);
+    _docChangesSub = _quillController.document.changes.listen(_handleTextChange);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         if (widget.initialText == null &&
@@ -227,10 +305,15 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         _previewRecordings.isEmpty;
 
     if (widget.entry == null) {
-      return currentText.isNotEmpty || !isMediaEmpty || _tags.isNotEmpty;
+      return currentText.isNotEmpty ||
+          !isMediaEmpty ||
+          _tags.isNotEmpty ||
+          _selectedLocation != null ||
+          _selectedMoodIndex != null;
     } else {
-      final originalText = widget.entry!.content.toPlainText().trim();
-      if (currentText != originalText) {
+      final currentDeltaJson = jsonEncode(_quillController.document.toDelta().toJson());
+      final originalDeltaJson = jsonEncode(widget.entry!.content.toDelta().toJson());
+      if (currentDeltaJson != originalDeltaJson) {
         return true;
       }
 
@@ -328,6 +411,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
           name: fileName,
           duration: Duration.zero,
           isShared: true,
+          isMusic: true,
         ),
       );
     }
@@ -342,13 +426,15 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     try {
       if (!_isSavedOrDiscarded && _hasUnsavedChanges) {
         _saveEntry(isDraft: true);
-        CustomToast.showToast(AppConstants.draftSaved);
+        CustomToast.showToast(AppConstants.draftSaved.tr);
       }
     } catch (e) {
       debugPrint("Auto-draft save failed in dispose: $e");
     }
 
-    _quillController.document.changes.listen(null);
+    _docChangesSub?.cancel();
+    _sheetSlideCurve.dispose();
+    _sheetAnimController.dispose();
     _quillController.dispose();
     _focusNode.dispose();
     _sheetController.dispose();
@@ -364,8 +450,10 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
           _previewPhotos.isEmpty &&
           _previewAudios.isEmpty &&
           _previewRecordings.isEmpty;
+      final hasMetadata =
+          _selectedLocation != null || _selectedMoodIndex != null || _tags.isNotEmpty;
 
-      if (isTextEmpty && isMediaEmpty && !isDraft) return;
+      if (isTextEmpty && isMediaEmpty && !hasMetadata && !isDraft) return;
 
       final homeController = Get.find<HomeController>();
       final documentJson = _quillController.document.toDelta().toJson();
@@ -436,10 +524,12 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         _previewPhotos.isEmpty &&
         _previewAudios.isEmpty &&
         _previewRecordings.isEmpty;
+    final hasMetadata =
+        _selectedLocation != null || _selectedMoodIndex != null || _tags.isNotEmpty;
 
-    if (isTextEmpty && isMediaEmpty) {
+    if (isTextEmpty && isMediaEmpty && !hasMetadata) {
       CustomToast.showToast(
-        'Journal entry cannot be empty',
+        AppConstants.journalEntryEmpty.tr,
       );
       return;
     }
@@ -459,174 +549,111 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
 
     _saveEntry(isDraft: false);
 
-    Navigator.of(context).pop(isTextEmpty && isMediaEmpty);
+    Navigator.of(context).pop(isTextEmpty && isMediaEmpty && !hasMetadata);
   }
 
   void _handleTextChange(quill.DocChange docChange) {
-    if (docChange.source != quill.ChangeSource.remote || _isFormatting) {
+    if (docChange.source != quill.ChangeSource.local || _isFormatting) {
       return;
     }
     _isFormatting = true;
     Future.microtask(() async {
       try {
-        final insertedText = docChange.change
-            .toList()
-            .where((op) => op.isInsert && op.data is String)
-            .map((op) => op.data as String)
-            .join();
-        if (insertedText.isEmpty) {
-          return;
-        }
-        final urlRegExp = RegExp(
-          r'((https?://)|(www\.))\S+',
-          caseSensitive: false,
-        );
-        final emailRegExp = RegExp(
-          r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}',
-          caseSensitive: false,
-        );
-        final phoneRegExp = RegExp(
-          r'(\+?\d{1,3}[-.\s]?)?(\(?\d{3}\)?[-.\s]?){1,2}\d{4,}',
-          caseSensitive: false,
-        );
-        final matches = [
-          ...urlRegExp.allMatches(insertedText),
-          ...emailRegExp.allMatches(insertedText),
-          ...phoneRegExp.allMatches(insertedText),
-        ];
-        if (matches.isEmpty) {
-          return;
-        }
-        matches.sort((a, b) => a.start.compareTo(b.start));
+        final ops = docChange.change.toList();
+        final hasStringInsert =
+            ops.any((op) => op.isInsert && op.data is String);
+        if (!hasStringInsert) return;
+
         var offset = 0;
-        docChange.change.toList().where((op) => op.isInsert).forEach((op) {
+        for (final op in ops) {
+          if (op.isRetain) {
+            offset += op.length ?? 0;
+            continue;
+          }
+          if (!op.isInsert) continue;
+
+          final opLen = op.length ?? 0;
           if (op.data is String) {
-            final opText = op.data as String;
-            for (final match in matches) {
-              if (opText.contains(match.group(0)!)) {
-                final matchStart = opText.indexOf(match.group(0)!);
-                final matchedString = match.group(0)!;
-                String link;
-                if (urlRegExp.hasMatch(matchedString)) {
-                  link = matchedString.startsWith('http')
-                      ? matchedString
-                      : 'https://$matchedString';
-                } else if (emailRegExp.hasMatch(matchedString)) {
-                  link = 'mailto:$matchedString';
-                } else if (phoneRegExp.hasMatch(matchedString)) {
-                  link = 'tel:$matchedString';
-                } else {
-                  link = matchedString;
+            final alreadyLinked =
+                op.attributes?.containsKey(quill.Attribute.link.key) == true;
+            if (!alreadyLinked) {
+              final opText = op.data as String;
+              final matches = <({int start, int length, String link})>[];
+
+              for (final m in _urlRegExp.allMatches(opText)) {
+                final text = m.group(0)!;
+                final link = text.toLowerCase().startsWith('http')
+                    ? text
+                    : 'https://$text';
+                matches.add((start: m.start, length: text.length, link: link));
+              }
+              for (final m in _emailRegExp.allMatches(opText)) {
+                final text = m.group(0)!;
+                matches.add(
+                    (start: m.start, length: text.length, link: 'mailto:$text'));
+              }
+              for (final m in _phoneRegExp.allMatches(opText)) {
+                final text = m.group(0)!;
+                matches
+                    .add((start: m.start, length: text.length, link: 'tel:$text'));
+              }
+
+              for (final match in matches) {
+                if (mounted) {
+                  _quillController.formatText(
+                    offset + match.start,
+                    match.length,
+                    quill.LinkAttribute(match.link),
+                  );
                 }
-                final style = quill.LinkAttribute(link);
-                _quillController.formatText(
-                  offset + matchStart,
-                  matchedString.length,
-                  style,
-                );
               }
             }
           }
-          offset += op.length ?? 0;
-        });
+          offset += opLen;
+        }
       } finally {
         _isFormatting = false;
       }
     });
   }
 
-  Future<void> _showDatePicker() async {
-    final appThemeColors = AppTheme.colorsOf(context);
-    final pickedDate = await showDatePicker(
+  Future<void> _showCalendarPicker() async {
+    final pickedDate = await showCustomDatePicker(
       context: context,
       initialDate: _selectedDate,
       firstDate: DateTime(2000),
       lastDate: DateTime(2101),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            datePickerTheme: DatePickerThemeData(
-              backgroundColor: appThemeColors.grey6,
-              headerBackgroundColor: appThemeColors.grey5,
-              headerForegroundColor: appThemeColors.grey10,
-              surfaceTintColor: Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16.r),
-              ),
-            ),
-            colorScheme: Theme.of(context).colorScheme.copyWith(
-              surface: appThemeColors.grey5,
-              onSurface: appThemeColors.grey10,
-              primary: appThemeColors.primary,
-              onPrimary: appThemeColors.onPrimary,
-            ),
-            dialogBackgroundColor: appThemeColors.grey5,
-            textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                foregroundColor: appThemeColors.primary,
-              ),
-            ),
-          ),
-          child: child!,
-        );
-      },
     );
 
-    if (pickedDate != null) {
-      if (!mounted) return;
+    if (pickedDate == null || !mounted) return;
 
-      final pickedTime = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay.fromDateTime(_selectedDate),
-        builder: (context, child) {
-          return Theme(
-            data: Theme.of(context).copyWith(
-              timePickerTheme: TimePickerThemeData(
-                backgroundColor: appThemeColors.grey6,
-                hourMinuteTextColor: appThemeColors.grey10,
-                hourMinuteColor: appThemeColors.grey4,
-                dayPeriodTextColor: appThemeColors.grey10,
-                dayPeriodColor: appThemeColors.grey4,
-                dialHandColor: appThemeColors.primary,
-                dialBackgroundColor: appThemeColors.grey5,
-                entryModeIconColor: appThemeColors.primary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16.r),
-                ),
-                hourMinuteShape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-              ),
-              colorScheme: Theme.of(context).colorScheme.copyWith(
-                surface: appThemeColors.grey5,
-                onSurface: appThemeColors.grey10,
-                primary: appThemeColors.primary,
-                onPrimary: appThemeColors.onPrimary,
-              ),
-              textButtonTheme: TextButtonThemeData(
-                style: TextButton.styleFrom(
-                  foregroundColor: appThemeColors.primary,
-                ),
-              ),
-              dialogBackgroundColor: appThemeColors.grey6,
-            ),
-            child: child!,
-          );
-        },
+    setState(() {
+      _selectedDate = DateTime(
+        pickedDate.year,
+        pickedDate.month,
+        pickedDate.day,
+        _selectedDate.hour,
+        _selectedDate.minute,
       );
+    });
+  }
 
-      if (pickedTime != null) {
-        setState(() {
-          _selectedDate = DateTime(
-            pickedDate.year,
-            pickedDate.month,
-            pickedDate.day,
-            pickedTime.hour,
-            pickedTime.minute,
-          );
-          _isCustomDate = true;
-        });
-      }
+  Future<void> _showTimeSelector() async {
+    final pickedTime = await showCustomTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_selectedDate),
+    );
+
+    if (pickedTime != null && mounted) {
+      setState(() {
+        _selectedDate = DateTime(
+          _selectedDate.year,
+          _selectedDate.month,
+          _selectedDate.day,
+          pickedTime.hour,
+          pickedTime.minute,
+        );
+      });
     }
   }
 
@@ -635,81 +662,34 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         bool afterKeyboardClose = false,
         IconData? iconData,
       }) {
-    final screenHeight = MediaQuery.of(context).size.height;
-
-    // Dynamically calculate the fraction needed to fit the minimized map (380.h)
-    // + sheet headers (~80.h) uniformly without excessive bottom space.
-    final double locationMinFraction = 460.h / screenHeight;
-    final double moodMinFraction = 480.h / screenHeight; // Accommodate larger mood SVG & slider
-
-    double baseFraction;
-    if (iconData == Icons.location_on_rounded) {
-      baseFraction = locationMinFraction.clamp(_minFractionWithoutKeyboard, _maxChildSize);
-    } else if (iconData == Icons.sentiment_satisfied_rounded) {
-      baseFraction = moodMinFraction.clamp(_minFractionWithoutKeyboard, _maxChildSize);
-    } else {
-      baseFraction = _initialFractionWithoutKeyboard;
-    }
-
-    if (afterKeyboardClose) {
-      return baseFraction.clamp(
-        _minFractionWithoutKeyboard,
-        _maxChildSize,
-      );
-    }
-    final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
-    double initialSize;
-    if (keyboardHeight > 0 && _keyboardVisibleInitialFractionFactor < 1.0) {
-      initialSize =
-          (_keyboardVisibleInitialFractionFactor * keyboardHeight + 200.h) /
-              screenHeight;
-    } else {
-      initialSize = baseFraction;
-    }
-    return initialSize.clamp(
-      _calculateMinChildSize(context, afterKeyboardClose: afterKeyboardClose),
-      _maxChildSize,
-    );
+    final availableHeight =
+        _bodyHeight > 0 ? _bodyHeight : MediaQuery.of(context).size.height;
+    return _fullSheetFraction(availableHeight);
   }
 
   double _calculateMinChildSize(
       BuildContext context, {
         bool afterKeyboardClose = false,
       }) {
-    final screenHeight = MediaQuery.of(context).size.height;
+    final availableHeight =
+        _bodyHeight > 0 ? _bodyHeight : MediaQuery.of(context).size.height;
+    final maxSheetSize = _fullSheetFraction(availableHeight);
     if (afterKeyboardClose) {
-      return _minFractionWithoutKeyboard.clamp(0.1, _maxChildSize);
+      return _minFractionWithoutKeyboard.clamp(0.1, maxSheetSize);
     }
     final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
     double minSize;
     if (keyboardHeight > 0 && _keyboardVisibleMinFractionFactor < 1.0) {
       minSize =
-          (_keyboardVisibleMinFractionFactor * keyboardHeight) / screenHeight;
+          (_keyboardVisibleMinFractionFactor * keyboardHeight) / availableHeight;
     } else {
       minSize = _minFractionWithoutKeyboard;
     }
-    return minSize.clamp(0.1, _maxChildSize);
+    return minSize.clamp(0.1, maxSheetSize);
   }
 
   void _resizeSheetForTab(IconData iconData) {
-    if (!mounted) return;
-    final newInitialSize = _calculateInitialChildSize(
-      context,
-      afterKeyboardClose: false,
-      iconData: iconData,
-    );
-    setState(() {
-      _activeSheetInitialSize = newInitialSize;
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_sheetController.isAttached && mounted) {
-        _sheetController.animateTo(
-          newInitialSize,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeInOut,
-        );
-      }
-    });
+    // All tabs render in the full content container without resizing.
   }
 
   Future<void> _handleAttachmentTap(
@@ -717,7 +697,9 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         bool bypassSettingsCheck = false,
       }) async {
     final isKeyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
-    if (_isDraggableSheetActive && _selectedToolbarIcon == iconData) {
+    if (_isDraggableSheetActive &&
+        !_isClosingSheet &&
+        _selectedToolbarIcon == iconData) {
       final didClose = await _handleCloseSheetRequest();
       if (didClose && isKeyboardVisible && mounted) {
         _focusNode.requestFocus();
@@ -738,6 +720,11 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
       if (!status.isGranted) {
         return;
       }
+    }
+
+    if (_isDraggableSheetActive && _isClosingSheet) {
+      _openSheet(iconData);
+      return;
     }
 
     if (_isDraggableSheetActive && _selectedToolbarIcon != iconData) {
@@ -789,11 +776,17 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
       unawaited(_handleAttachmentTap(iconData));
     } else {
       final isKeyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
-      if (_isDraggableSheetActive && _selectedToolbarIcon == iconData) {
+      if (_isDraggableSheetActive &&
+          !_isClosingSheet &&
+          _selectedToolbarIcon == iconData) {
         final didClose = await _handleCloseSheetRequest();
         if (didClose && isKeyboardVisible && mounted) {
           _focusNode.requestFocus();
         }
+        return;
+      }
+      if (_isDraggableSheetActive && _isClosingSheet) {
+        _openSheet(iconData);
         return;
       }
       if (_isDraggableSheetActive && _selectedToolbarIcon != iconData) {
@@ -816,35 +809,6 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     Future.delayed(const Duration(milliseconds: 100), () {
       unawaited(_handleAttachmentTap(Icons.image_rounded));
     });
-  }
-
-  void _handlemoodTap() {
-    _focusNode.unfocus();
-    Future.delayed(const Duration(milliseconds: 50), () {
-      if (mounted) {
-        _handleToolbarItemTap(Icons.sentiment_satisfied_rounded);
-      }
-    });
-  }
-
-  void _handlelocationTap() {
-    _focusNode.unfocus();
-    Future.delayed(const Duration(milliseconds: 50), () {
-      if (mounted) {
-        _handleToolbarItemTap(Icons.location_on_rounded);
-      }
-    });
-  }
-
-  Future<void> _launchLocationLink() async {
-    if (_selectedLocation != null) {
-      final uri = Uri.parse(_selectedLocation!.link);
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri);
-      } else {
-        CustomToast.showToast(AppConstants.couldNotOpenMap);
-      }
-    }
   }
 
   void _handleTextStylingToolbarItemTap(String style) {
@@ -959,37 +923,39 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
   }
 
   Future<bool> _showDiscardDialog() async {
-    final result = await showCupertinoDialog<bool>(
+    final result = await showAppAlertDialog<bool>(
       context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text(AppConstants.discardSelectionsTitle),
-        content: const Text(AppConstants.discardSelectionsMessage),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, false),
-            isDefaultAction: true,
-            child: const Text(AppConstants.cancel),
-          ),
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, true),
-            isDestructiveAction: true,
-            child: const Text(AppConstants.discard),
-          ),
-        ],
-      ),
+      title: AppConstants.discardSelectionsTitle.tr,
+      message: AppConstants.discardSelectionsMessage.tr,
+      actionsBuilder: (dialogContext) => [
+        AppAlertAction(
+          label: AppConstants.cancel.tr,
+          onPressed: () => Navigator.pop(dialogContext, false),
+        ),
+        AppAlertAction(
+          label: AppConstants.discard.tr,
+          isDestructive: true,
+          onPressed: () => Navigator.pop(dialogContext, true),
+        ),
+      ],
     );
     return result == true;
   }
 
   void _closeSheet() {
-    if (!mounted) return;
-    setState(() {
-      _isDraggableSheetActive = false;
-      _selectedToolbarIcon = null;
-      _openingSheetViaToolbar = false;
-      _activeSheetMinSize = null;
-      _activeSheetInitialSize = null;
-      _sheetState = _SheetTransitionState.none;
+    if (!mounted || !_isDraggableSheetActive || _isClosingSheet) return;
+    _isClosingSheet = true;
+    _sheetAnimController.reverse().then((_) {
+      if (!mounted || !_isClosingSheet) return;
+      setState(() {
+        _isClosingSheet = false;
+        _isDraggableSheetActive = false;
+        _selectedToolbarIcon = null;
+        _openingSheetViaToolbar = false;
+        _activeSheetMinSize = null;
+        _activeSheetInitialSize = null;
+        _sheetState = _SheetTransitionState.none;
+      });
     });
   }
 
@@ -1017,37 +983,20 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
       afterKeyboardClose: afterKeyboardClose,
     );
     setState(() {
+      _isClosingSheet = false;
       _openingSheetViaToolbar = true;
       _selectedToolbarIcon = iconData;
       _isDraggableSheetActive = true;
       _activeSheetInitialSize = newInitialSize;
       _activeSheetMinSize = newMinSize;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_sheetController.isAttached && mounted) {
-        if (afterKeyboardClose) {
-          _sheetController.jumpTo(newInitialSize);
-        } else {
-          unawaited(
-            _sheetController.animateTo(
-              newInitialSize,
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOut,
-            ),
-          );
-        }
-      }
-    });
+    unawaited(_sheetAnimController.forward(from: 0.0));
     _resetToolbarFlag(afterKeyboardClose ? 300 : 550);
   }
 
   void _resetToolbarFlag(int delayMs) {
     Future.delayed(Duration(milliseconds: delayMs), () {
-      if (mounted) {
-        setState(() {
-          _openingSheetViaToolbar = false;
-        });
-      }
+      _openingSheetViaToolbar = false;
     });
   }
 
@@ -1103,13 +1052,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
           _isDraggableSheetActive &&
           _sheetController.isAttached &&
           _sheetController.size <= minSizeForClosingCheck + 0.01) {
-        setState(() {
-          _isDraggableSheetActive = false;
-          _selectedToolbarIcon = null;
-          _activeSheetMinSize = null;
-          _activeSheetInitialSize = null;
-          _sheetState = _SheetTransitionState.none;
-        });
+        _closeSheet();
       }
     });
   }
@@ -1125,7 +1068,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_sheetController.isAttached && mounted) {
             _sheetController.animateTo(
-              _maxChildSize,
+              _fullSheetFraction(),
               duration: const Duration(milliseconds: 300),
               curve: Curves.easeOutCubic,
             );
@@ -1158,22 +1101,59 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         id: photo.file.path,
       ));
     }
+    if (_selectedLocation != null) {
+      items.add(MediaItem.location(_selectedLocation!));
+    }
+    if (_selectedMoodIndex != null) {
+      items.add(MediaItem.mood(_selectedMoodIndex!));
+    }
     for (final audio in _previewAudios) {
-      items.add(MediaItem(asset: audio, type: AssetType.audio, id: audio.id));
+      items.add(MediaItem(
+        asset: audio,
+        type: AssetType.audio,
+        id: audio.id,
+        kind: MediaPreviewKind.audio,
+      ));
     }
     for (final rec in _previewRecordings) {
-      items.add(MediaItem(
-        asset: CapturedPhoto(file: XFile(rec.path), name: rec.name),
-        type: AssetType.audio,
-        id: rec.path,
-      ));
+      items.add(MediaItem.recorded(rec));
     }
     return items;
   }
 
+  Future<SelectedLocation?> _handlePreviewEditLocation(
+    SelectedLocation current,
+  ) async {
+    final picked = await showLocationPickerModal(
+      context,
+      initialLocation: current.coordinates,
+    );
+    if (picked == null || !mounted) return null;
+    setState(() {
+      _selectedLocation = picked;
+    });
+    return picked;
+  }
+
+  Future<int?> _handlePreviewEditMood(int currentMoodIndex) async {
+    final picked = await showMoodPickerModal(
+      context,
+      initialMoodIndex: currentMoodIndex,
+    );
+    if (picked == null || !mounted) return null;
+    setState(() {
+      _selectedMoodIndex = picked;
+    });
+    return picked;
+  }
+
   void _openMediaPreview(int initialIndex) {
     final mediaItems = _getAllMediaItems();
-    if (mediaItems.isEmpty) return;
+    if (mediaItems.isEmpty ||
+        initialIndex < 0 ||
+        initialIndex >= mediaItems.length) {
+      return;
+    }
 
     unawaited(
       showCupertinoModalBottomSheet(
@@ -1183,11 +1163,28 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
         builder: (context) => MediaPreviewBottomSheet(
           mediaItems: mediaItems,
           initialIndex: initialIndex,
+          onEditLocation: _handlePreviewEditLocation,
+          onEditMood: _handlePreviewEditMood,
           onRemove: (item) {
             setState(() {
-              if (item.asset is AssetEntity) {
+              if (item.kind == MediaPreviewKind.location) {
+                _selectedLocation = null;
+              } else if (item.kind == MediaPreviewKind.mood) {
+                _selectedMoodIndex = null;
+              } else if (item.asset is AssetEntity) {
                 _previewImages.remove(item.asset);
                 _previewAudios.remove(item.asset);
+              } else if (item.asset is RecordedAudio) {
+                final rec = item.asset as RecordedAudio;
+                _previewRecordings.removeWhere((r) => r.path == rec.path);
+                if (rec.isVoiceRecording && widget.entry == null) {
+                  final file = File(rec.path);
+                  unawaited(
+                    file.exists().then((exists) async {
+                      if (exists) await file.delete();
+                    }),
+                  );
+                }
               } else if (item.asset is CapturedPhoto) {
                 _previewPhotos.removeWhere((p) => p.file.path == item.id);
                 _previewRecordings.removeWhere((r) => r.path == item.id);
@@ -1211,168 +1208,62 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
   }
 
   Widget _buildHeader(AppThemeColors appThemeColors) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        GestureDetector(
-          onTap: () {
-            setState(() {
-              _isBookmarked = !_isBookmarked;
-            });
-          },
-          child: Container(
-            width: 32.w,
-            height: 32.w,
-            decoration: const BoxDecoration(
-              color: Colors.transparent,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              _isBookmarked
-                  ? Icons.bookmark_rounded
-                  : Icons.bookmark_outline_rounded,
-              color:
-              _isBookmarked ? appThemeColors.primary : appThemeColors.grey2,
-              size: 28.w,
-            ),
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14.w),
-          child: GestureDetector(
-            onTap: () {
-              final renderBox =
-              _dateMenuKey.currentContext!.findRenderObject() as RenderBox;
-              final position = renderBox.localToGlobal(Offset.zero);
-              unawaited(
-                showMenu(
-                  context: context,
-                  color: appThemeColors.grey5,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16.r),
-                  ),
-                  position: RelativeRect.fromLTRB(
-                    position.dx + (renderBox.size.width / 2) - 80.w,
-                    position.dy + renderBox.size.height + 10.h,
-                    MediaQuery.of(context).size.width -
-                        (position.dx + (renderBox.size.width / 2) - 80.w),
-                    position.dy + renderBox.size.height + 200.h,
-                  ),
-                  items: [
-                    PopupMenuItem(
-                      value: 'entry_date',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            AppConstants.todayDate,
-                            style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w400,
-                              fontFamily: AppConstants.font,
-                              color: appThemeColors.grey10,
-                            ),
-                          ),
-                          Text(
-                            DateFormat('MMM d  •  h:mm a')
-                                .format(DateTime.now()),
-                            style: TextStyle(
-                              fontSize: 14.sp,
-                              fontWeight: FontWeight.w400,
-                              fontFamily: AppConstants.font,
-                              color: appThemeColors.grey1,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      enabled: false,
-                      padding: EdgeInsets.zero,
-                      height: 4,
-                      child: Divider(
-                        color: appThemeColors.grey6,
-                        thickness: 1,
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'custom_date',
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            AppConstants.customDate,
-                            style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w400,
-                              fontFamily: AppConstants.font,
-                              color: appThemeColors.grey10,
-                            ),
-                          ),
-                          if (_isCustomDate)
-                            Text(
-                              DateFormat('MMM d  •  h:mm a')
-                                  .format(_selectedDate),
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                color: appThemeColors.grey1,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ).then((value) {
-                  if (value == 'entry_date') {
-                    setState(() {
-                      _selectedDate = DateTime.now();
-                      _isCustomDate = false;
-                    });
-                  } else if (value == 'custom_date') {
-                    unawaited(_showDatePicker());
-                  }
-                }),
-              );
-            },
-            child: Container(
-              key: _dateMenuKey,
-              child: Row(
-                children: [
-                  SizedBox(width: 16.w),
-          Text(
-            DateFormat('MMM d  •  h:mm a').format(_selectedDate),
-            style: TextStyle(
-              fontSize: 16.sp,
-              fontWeight: FontWeight.w500,
-              fontFamily: AppConstants.font,
-              color:
-                  appThemeColors.grey10.withAlpha((255 * 0.6).round()),
-              decoration: TextDecoration.none,
-            ),
-          ),
-                  SizedBox(width: 8.w),
-                  Icon(
-                    Icons.more_vert_rounded,
-                    color: appThemeColors.grey2,
-                    size: 28.w,
-                  ),
-                ],
+    return SizedBox(
+      width: double.infinity,
+      height: kToolbarHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: GestureDetector(
+              onTap: () {
+                setState(() {
+                  _isBookmarked = !_isBookmarked;
+                });
+              },
+              child: Container(
+                width: 32.w,
+                height: 32.w,
+                decoration: const BoxDecoration(
+                  color: Colors.transparent,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _isBookmarked
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_outline_rounded,
+                  color: _isBookmarked
+                      ? appThemeColors.primary
+                      : appThemeColors.grey2,
+                  size: 28.w,
+                ),
               ),
             ),
           ),
-        ),
-        CustomButton(
-          onPressed: _onDonePressed,
-          text: widget.entry != null
-              ? AppConstants.updateButton
-              : AppConstants.done,
-          color: Colors.transparent,
-          textColor: appThemeColors.grey10,
-          textSize: 16.sp,
-          textPadding: EdgeInsets.zero,
-        ),
-      ],
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 56.w),
+            child: SegmentedDateTimePill(
+              dateTime: _selectedDate,
+              onDateTap: () => unawaited(_showCalendarPicker()),
+              onTimeTap: () => unawaited(_showTimeSelector()),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: CustomButton(
+              onPressed: _onDonePressed,
+              text: widget.entry != null
+                  ? AppConstants.updateButton.tr
+                  : AppConstants.done.tr,
+              color: Colors.transparent,
+              textColor: appThemeColors.grey10,
+              textSize: 16.sp,
+              textPadding: EdgeInsets.zero,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1430,356 +1321,73 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     );
   }
 
+  void _removeTopCardAt(int index) {
+    final allMedia = [..._previewImages, ..._previewPhotos];
+    setState(() {
+      if (index < allMedia.length) {
+        final media = allMedia[index];
+        if (media is AssetEntity) {
+          _previewImages.remove(media);
+        } else if (media is CapturedPhoto) {
+          _previewPhotos.remove(media);
+        }
+        return;
+      }
+      var remaining = index - allMedia.length;
+      if (_selectedLocation != null) {
+        if (remaining == 0) {
+          _selectedLocation = null;
+          return;
+        }
+        remaining--;
+      }
+      if (_selectedMoodIndex != null) {
+        if (remaining == 0) {
+          _selectedMoodIndex = null;
+          return;
+        }
+        remaining--;
+      }
+      if (remaining < _previewAudios.length) {
+        _previewAudios.removeAt(remaining);
+        return;
+      }
+      remaining -= _previewAudios.length;
+      if (remaining >= 0 && remaining < _previewRecordings.length) {
+        final removed = _previewRecordings.removeAt(remaining);
+        if (removed.isVoiceRecording && widget.entry == null) {
+          final file = File(removed.path);
+          unawaited(
+            file.exists().then((exists) async {
+              if (exists) await file.delete();
+            }),
+          );
+        }
+      }
+    });
+  }
+
   Widget _buildImagePreview() {
     final allMedia = [..._previewImages, ..._previewPhotos];
-    if (allMedia.isEmpty) {
+    if (allMedia.isEmpty &&
+        _selectedLocation == null &&
+        _selectedMoodIndex == null &&
+        _previewAudios.isEmpty &&
+        _previewRecordings.isEmpty) {
       return const SizedBox.shrink();
     }
-    final spacing = 2.w;
-    final appThemeColors = AppTheme.colorsOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final overlayColor =
-    (isDark ? appThemeColors.grey7 : appThemeColors.grey10).withOpacity(0.6);
-    final onOverlayColor =
-    isDark ? appThemeColors.grey10 : appThemeColors.grey7;
 
-    Widget buildMediaContainer(
-        dynamic media, {
-          Widget? overlay,
-          required VoidCallback onTap,
-        }) {
-      return GestureDetector(
-        onTap: onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: appThemeColors.grey3, width: 1.5),
-            borderRadius: BorderRadius.circular(12.r),
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10.5.r),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                MediaThumbnail(media: media),
-                if (overlay != null) overlay,
-                Positioned(
-                  top: 4.w,
-                  right: 4.w,
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (media is AssetEntity) {
-                          _previewImages.remove(media);
-                        } else if (media is CapturedPhoto) {
-                          _previewPhotos.remove(media);
-                        }
-                      });
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: overlayColor,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.close,
-                        color: onOverlayColor,
-                        size: 18.sp,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    Widget content;
-    if (allMedia.length == 1) {
-      content = SizedBox(
-        height: 250.h,
-        width: double.infinity,
-        child: buildMediaContainer(
-          allMedia[0],
-          onTap: () => _openMediaPreview(0),
-        ),
-      );
-    } else if (allMedia.length == 2) {
-      content = SizedBox(
-        height: 250.h,
-        child: Row(
-          children: [
-            Expanded(
-              child: buildMediaContainer(
-                allMedia[0],
-                onTap: () => _openMediaPreview(0),
-              ),
-            ),
-            SizedBox(width: spacing),
-            Expanded(
-              child: buildMediaContainer(
-                allMedia[1],
-                onTap: () => _openMediaPreview(1),
-              ),
-            ),
-          ],
-        ),
-      );
-    } else {
-      Widget? thirdImageOverlay;
-      if (allMedia.length > 3) {
-        thirdImageOverlay = GestureDetector(
-          onTap: () => _openMediaPreview(2),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10.5.r),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-              child: Container(
-                color: overlayColor,
-                child: Center(
-                  child: Text(
-                    '+${allMedia.length - 3}',
-                    style: TextStyle(
-                      color: onOverlayColor,
-                      fontSize: 32.sp,
-                      fontFamily: AppConstants.font,
-                      fontWeight: FontWeight.w500,
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      content = SizedBox(
-        height: 250.h,
-        child: Row(
-          children: [
-            AspectRatio(
-              aspectRatio: 1,
-              child: buildMediaContainer(
-                allMedia[0],
-                onTap: () => _openMediaPreview(0),
-              ),
-            ),
-            SizedBox(width: spacing),
-            Expanded(
-              child: Column(
-                children: [
-                  Expanded(
-                    child: buildMediaContainer(
-                      allMedia[1],
-                      onTap: () => _openMediaPreview(1),
-                    ),
-                  ),
-                  SizedBox(height: spacing),
-                  Expanded(
-                    child: buildMediaContainer(
-                      allMedia[2],
-                      overlay: thirdImageOverlay,
-                      onTap: () => _openMediaPreview(2),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
     return Padding(
       padding: EdgeInsets.fromLTRB(0, 8.h, 0, 8.h),
-      child: content,
-    );
-  }
-
-  Widget _buildAudioPreview() {
-    if (_previewAudios.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final appThemeColors = AppTheme.colorsOf(context);
-    final baseIndex = _previewImages.length + _previewPhotos.length;
-
-    return Column(
-      children: _previewAudios.asMap().entries.map((entry) {
-        final index = entry.key;
-        final audio = entry.value;
-        final globalIndex = baseIndex + index;
-
-        return Padding(
-          padding: EdgeInsets.only(bottom: 4.h),
-          child: GestureDetector(
-            onTap: () => _openMediaPreview(globalIndex),
-            child: Container(
-              height: 50.h,
-              width: double.infinity,
-              padding: EdgeInsets.symmetric(horizontal: 12.w),
-              decoration: BoxDecoration(
-                color: appThemeColors.grey4,
-                borderRadius: BorderRadius.circular(12.r),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.music_note_rounded,
-                    color: appThemeColors.grey1,
-                    size: 28.sp,
-                  ),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          audio.title ?? AppConstants.audioTrack,
-                          style: TextStyle(
-                            color: appThemeColors.grey10,
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.none,
-                            overflow: TextOverflow.ellipsis,
-                            fontFamily: AppConstants.font,
-                          ),
-                          maxLines: 1,
-                        ),
-                        Text(
-                          _formatPreviewDuration(
-                            Duration(seconds: audio.duration),
-                          ),
-                          style: TextStyle(
-                            color: appThemeColors.grey1,
-                            fontSize: 12.sp,
-                            decoration: TextDecoration.none,
-                            fontFamily: AppConstants.font,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: 8.w),
-                  IconButton(
-                    icon: Icon(
-                      Icons.close,
-                      color: appThemeColors.grey1,
-                      size: 20.sp,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _previewAudios.remove(audio);
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  String _formatPreviewDuration(Duration duration) {
-    if (duration == Duration.zero) {
-      return AppConstants.emptyDuration;
-    }
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
-    final seconds = twoDigits(duration.inSeconds.remainder(60));
-    return '$minutes:$seconds';
-  }
-
-  Widget _buildRecordingsPreview() {
-    if (_previewRecordings.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    final appThemeColors = AppTheme.colorsOf(context);
-    final baseIndex = _previewImages.length + _previewPhotos.length + _previewAudios.length;
-
-    return Column(
-      children: _previewRecordings.asMap().entries.map((entry) {
-        final index = entry.key;
-        final recording = entry.value;
-        final globalIndex = baseIndex + index;
-
-        return Padding(
-          padding: EdgeInsets.only(bottom: 4.h),
-          child: GestureDetector(
-            onTap: () => _openMediaPreview(globalIndex),
-            child: Container(
-              height: 50.h,
-              width: double.infinity,
-              padding: EdgeInsets.symmetric(horizontal: 12.w),
-              decoration: BoxDecoration(
-                color: appThemeColors.grey4,
-                borderRadius: BorderRadius.circular(12.r),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.music_note_rounded,
-                    color: appThemeColors.grey1,
-                    size: 28.sp,
-                  ),
-                  SizedBox(width: 8.w),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          recording.name,
-                          style: TextStyle(
-                            color: appThemeColors.grey10,
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.none,
-                            overflow: TextOverflow.ellipsis,
-                            fontFamily: AppConstants.font,
-                          ),
-                          maxLines: 1,
-                        ),
-                        Text(
-                          _formatPreviewDuration(recording.duration),
-                          style: TextStyle(
-                            color: appThemeColors.grey1,
-                            fontSize: 12.sp,
-                            decoration: TextDecoration.none,
-                            fontFamily: AppConstants.font,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SizedBox(width: 8.w),
-                  IconButton(
-                    icon: Icon(
-                      Icons.close,
-                      color: appThemeColors.grey1,
-                      size: 20.sp,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _previewRecordings.remove(recording);
-                        if (!recording.isShared) {
-                          final file = File(recording.path);
-                          if (file.existsSync()) {
-                            file.delete();
-                          }
-                        }
-                      });
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      }).toList(),
+      child: JournalCardGrid(
+        mediaItems: allMedia,
+        location: _selectedLocation,
+        moodIndex: _selectedMoodIndex,
+        galleryAudios: _previewAudios,
+        recordings: _previewRecordings,
+        onCardTap: _openMediaPreview,
+        onRemoveCard: _removeTopCardAt,
+      ),
     );
   }
 
@@ -1794,254 +1402,13 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
           focusNode: _focusNode,
           scrollController: _editorScrollController,
           config: quill.QuillEditorConfig(
-            placeholder: AppConstants.startWriting,
-            customStyles: quill.DefaultStyles(
-              placeHolder: quill.DefaultTextBlockStyle(
-                TextStyle(
-                  fontSize: 16.sp,
-                  color: appThemeColors.grey2,
-                  height: 1.5,
-                ),
-                quill.HorizontalSpacing.zero,
-                quill.VerticalSpacing.zero,
-                quill.VerticalSpacing.zero,
-                null,
-              ),
-              paragraph: quill.DefaultTextBlockStyle(
-                TextStyle(
-                  fontSize: 16.sp,
-                  color: appThemeColors.grey10,
-                  height: 1.5,
-                ),
-                quill.HorizontalSpacing.zero,
-                quill.VerticalSpacing.zero,
-                quill.VerticalSpacing.zero,
-                null,
-              ),
-              h2: quill.DefaultTextBlockStyle(
-                TextStyle(
-                  fontSize: 26.sp,
-                  color: appThemeColors.grey10,
-                  fontWeight: FontWeight.bold,
-                  height: 1.5,
-                ),
-                quill.HorizontalSpacing.zero,
-                quill.VerticalSpacing.zero,
-                quill.VerticalSpacing.zero,
-                null,
-              ),
+            placeholder: AppConstants.startWriting.tr,
+            customStyles: buildJournalQuillStyles(
+              context,
+              appThemeColors,
+              includePlaceholder: true,
             ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMoodField(AppThemeColors appThemeColors) {
-    return Material(
-      color: Colors.transparent,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 14.w),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            if (_selectedLocation != null)
-              Padding(
-                padding: EdgeInsets.only(right: 12.w),
-                child: GestureDetector(
-                  key: _locationMenuKey,
-                  onTap: () {
-                    final renderBox = _locationMenuKey.currentContext!
-                        .findRenderObject() as RenderBox;
-                    final position = renderBox.localToGlobal(Offset.zero);
-                    unawaited(
-                      showMenu<String>(
-                        context: context,
-                        color: appThemeColors.grey5,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16.r),
-                        ),
-                        position: RelativeRect.fromLTRB(
-                          position.dx,
-                          position.dy + renderBox.size.height + 10.h,
-                          position.dx + renderBox.size.width,
-                          position.dy + renderBox.size.height + 200.h,
-                        ),
-                        items: [
-                          PopupMenuItem(
-                            value: 'open',
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.open_in_new,
-                                  color: appThemeColors.grey10,
-                                ),
-                                SizedBox(width: 8.w),
-                                Text(
-                                  AppConstants.openInMaps,
-                                  style: TextStyle(color: appThemeColors.grey10),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuDivider(
-                            height: 1,
-                            color: appThemeColors.grey6,
-                          ),
-                          PopupMenuItem(
-                            value: 'edit',
-                            child: Row(
-                              children: [Icon(Icons.edit, color: appThemeColors.grey10),
-                                SizedBox(width: 8.w),
-                                Text(
-                                  AppConstants.changeLocation,
-                                  style: TextStyle(color: appThemeColors.grey10),
-                                ),
-                              ],
-                            ),
-                          ),
-                          PopupMenuDivider(
-                            height: 1,
-                            color: appThemeColors.grey6,
-                          ),
-                          PopupMenuItem(
-                            value: 'remove',
-                            child: Row(
-                              children: [
-                                Icon(
-                                  Icons.delete_outline_outlined,
-                                  color: appThemeColors.error,
-                                ),
-                                SizedBox(width: 8.w),
-                                Text(
-                                  AppConstants.remove,
-                                  style: TextStyle(color: appThemeColors.error),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ).then((value) {
-                        if (value == 'open') {
-                          unawaited(_launchLocationLink());
-                        } else if (value == 'edit') {
-                          _handlelocationTap();
-                        } else if (value == 'remove') {
-                          setState(() {
-                            _selectedLocation = null;
-                          });
-                        }
-                      }),
-                    );
-                  },
-                  child: Container(
-                    height: 38.w,
-                    padding: EdgeInsets.only(right: 12.w),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.location_on_rounded,
-                          color: appThemeColors.grey3,
-                          size: 20.w,
-                        ),
-                        SizedBox(
-                          width: 6.w,
-                        ),
-                        Text(
-                          '${_selectedLocation!.coordinates.latitude.toStringAsFixed(4)}, ${_selectedLocation!.coordinates.longitude.toStringAsFixed(4)}',
-                          style: TextStyle(
-                            color: appThemeColors.grey1,
-                            fontSize: 14.sp,
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.none,
-                            fontFamily: AppConstants.font,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              )
-            else
-              Padding(
-                padding: EdgeInsets.only(right: 12.w),
-                child: CustomPaint(
-                  painter: DashedBorderPainter(
-                    color: appThemeColors.grey5,
-                    strokeWidth: 2.w,
-                    fillColor: appThemeColors.grey6,
-                  ),
-                  child: SizedBox(
-                    width: 38.w,
-                    height: 38.w,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        GestureDetector(
-                          onTap: _handlelocationTap,
-                          child: Icon(
-                            Icons.add_location_alt_outlined,
-                            color: appThemeColors.grey4,
-                            size: 28.w,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            Padding(
-              padding: EdgeInsets.only(right: 12.w, left: 12.w),
-              child: GestureDetector(
-                onTap: _handlemoodTap,
-                child: _selectedMoodIndex == null
-                    ? CustomPaint(
-                  painter: DashedBorderPainter(
-                    color: appThemeColors.grey5,
-                    strokeWidth: 2.w,
-                    fillColor: appThemeColors.grey6,
-                  ),
-                  child: SizedBox(
-                    width: 38.w,
-                    height: 38.w,
-                    child: Icon(
-                      Icons.add_reaction_outlined,
-                      color: appThemeColors.grey4,
-                      size: 28.w,
-                    ),
-                  ),
-                )
-                    : ColoredBox(
-                  color: appThemeColors.grey6,
-                  child: SizedBox(
-                    width: 38.w,
-                    height: 38.w,
-                    child: Center(
-                      child: Obx(() {
-                        final HomeController controller = Get.find();
-                        final rasterizedImage = controller.moodImages[_selectedMoodIndex!];
-                        if (rasterizedImage != null) {
-                          return RawImage(
-                            image: rasterizedImage,
-                            width: 28.w,
-                            height: 28.h,
-                            filterQuality: ui.FilterQuality.high,
-                          );
-                        }
-                        return SvgPicture.asset(
-                          _moods[_selectedMoodIndex!]['svg']!,
-                          width: 28.w,
-                          height: 28.h,
-                        );
-                      }),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );
@@ -2070,7 +1437,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
                       Icon(Icons.add, size: 14.sp, color: appThemeColors.grey1),
                       SizedBox(width: 4.w),
                       Text(
-                        AppConstants.addTags,
+                        AppConstants.addTags.tr,
                         style: TextStyle(
                           color: appThemeColors.grey1,
                           fontSize: 12.sp,
@@ -2136,57 +1503,86 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
 
   void _showTagInputDialog(AppThemeColors appThemeColors) {
     _tagController.clear();
-    showCupertinoDialog(
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isPitchBlack = Get.find<HiveService>().pitchBlack;
+    final fieldBg = isPitchBlack
+        ? (isDark
+            ? Colors.white.withValues(alpha: 0.08)
+            : Colors.black.withValues(alpha: 0.05))
+        : appThemeColors.grey5;
+
+    showAppAlertDialog<void>(
       context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text(AppConstants.addTags),
-        content: Padding(
-          padding: EdgeInsets.only(top: 10.h),
-          child: Row(
-            children: [
-              Text(
-                '#',
-                style: TextStyle(
-                  color: appThemeColors.grey1,
-                  fontSize: 20.sp,
-                  fontFamily: AppConstants.font,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: CupertinoTextField(
-                  controller: _tagController,
-                  placeholder: AppConstants.tagPlaceholder.replaceAll('#', ''),
-                  autofocus: true,
-                  style: TextStyle(color: appThemeColors.grey10, fontFamily: AppConstants.font),
-                  decoration: BoxDecoration(
-                    color: appThemeColors.grey6,
-                    borderRadius: BorderRadius.circular(8.r),
-                  ),
-                  onSubmitted: (value) {
-                    _addTag(value);
-                    Navigator.pop(context);
-                  },
-                ),
-              ),
-            ],
-          ),
+      title: AppConstants.addTags.tr,
+      content: Container(
+        height: 48.h,
+        padding: EdgeInsets.symmetric(horizontal: 16.w),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fieldBg,
+          borderRadius: BorderRadius.circular(24.r),
         ),
-        actions: [
-          CupertinoDialogAction(
-            child: const Text(AppConstants.cancel),
-            onPressed: () => Navigator.pop(context),
-          ),
-          CupertinoDialogAction(
-            child: const Text(AppConstants.add),
-            onPressed: () {
-              _addTag(_tagController.text);
-              Navigator.pop(context);
-            },
-          ),
-        ],
+        child: Row(
+          children: [
+            Text(
+              '#',
+              style: TextStyle(
+                color: appThemeColors.grey1,
+                fontSize: 18.sp,
+                fontFamily: AppConstants.font,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: TextField(
+                controller: _tagController,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (value) {
+                  _addTag(value);
+                  Navigator.of(context, rootNavigator: true).pop();
+                },
+                style: TextStyle(
+                  color: appThemeColors.grey10,
+                  fontFamily: AppConstants.font,
+                  fontSize: 15.5.sp,
+                  fontWeight: FontWeight.w500,
+                ),
+                cursorColor: appThemeColors.primary,
+                decoration: InputDecoration(
+                  hintText: AppConstants.tagPlaceholder.replaceAll('#', ''),
+                  hintStyle: TextStyle(
+                    color: appThemeColors.grey2,
+                    fontFamily: AppConstants.font,
+                    fontSize: 15.sp,
+                  ),
+                  filled: false,
+                  isDense: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
+      actionsBuilder: (dialogContext) => [
+        AppAlertAction(
+          label: AppConstants.cancel.tr,
+          onPressed: () => Navigator.pop(dialogContext),
+        ),
+        AppAlertAction(
+          label: AppConstants.add.tr,
+          isDefault: true,
+          onPressed: () {
+            _addTag(_tagController.text);
+            Navigator.pop(dialogContext);
+          },
+        ),
+      ],
     );
   }
 
@@ -2220,22 +1616,35 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
       bottom: 0, // ALWAYS 0 so size fraction is relative to the screen!
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: NotificationListener<DraggableScrollableNotification>(
-          onNotification: (notification) =>
-              _handleSheetNotification(notification, screenHeight),
-          child: DraggableScrollableSheet(
-            controller: _sheetController,
-            initialChildSize: _openingSheetViaToolbar
-                ? sheetInitialSize
-                : (_sheetController.isAttached
-                ? _sheetController.size
-                : sheetInitialSize),
-            minChildSize: sheetMinSize,
-            maxChildSize: _maxChildSize,
-            expand: false,
-            builder: (context, scrollController) =>
-                _buildSheetContainer(context, scrollController, keyboardHeight),
+        child: AnimatedBuilder(
+          animation: _sheetSlideCurve,
+          child: NotificationListener<DraggableScrollableNotification>(
+            onNotification: (notification) =>
+                _handleSheetNotification(notification, screenHeight),
+            child: DraggableScrollableSheet(
+              controller: _sheetController,
+              initialChildSize: sheetInitialSize,
+              minChildSize: sheetMinSize,
+              maxChildSize: _fullSheetFraction(screenHeight),
+              snap: true,
+              snapSizes: [sheetMinSize, _fullSheetFraction(screenHeight)],
+              snapAnimationDuration: const Duration(milliseconds: 180),
+              expand: false,
+              builder: (context, scrollController) =>
+                  _buildSheetContainer(context, scrollController, keyboardHeight),
+            ),
           ),
+          builder: (context, sheetChild) {
+            final currentSize = _sheetController.isAttached
+                ? _sheetController.size
+                : sheetInitialSize;
+            final translateY =
+                (1.0 - _sheetSlideCurve.value) * (currentSize * screenHeight);
+            return Transform.translate(
+              offset: Offset(0, translateY),
+              child: sheetChild,
+            );
+          },
         ),
       ),
     );
@@ -2252,151 +1661,154 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
 
     final sheetThemeColors = AppTheme.colorsOf(context);
     final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final isCamera = _selectedToolbarIcon == Icons.camera_alt_rounded;
+    final isMic = _selectedToolbarIcon == Icons.mic_rounded;
 
     // Apply keyboard padding directly to the sheet content so it scrolls up naturally
-    final totalBottomPadding = math.max(keyboardHeight, bottomPadding > 0 ? bottomPadding + 8.h : 16.h);
+    final totalBottomPadding = isCamera
+        ? math.max(keyboardHeight, bottomPadding > 0 ? bottomPadding : 8.h)
+        : math.max(keyboardHeight, bottomPadding > 0 ? bottomPadding + 8.h : 16.h);
 
     final backgroundColor = isPitchBlack
         ? (isDark ? Colors.black : Colors.white)
         : sheetThemeColors.grey5;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+    final toolbarContent = RepaintBoundary(
+      child: WriteJournalToolbarContent(
+        key: _contentKey,
+        selectedToolbarIcon: _selectedToolbarIcon,
+        scrollController: scrollController,
+        selectedMoodIndex: _selectedMoodIndex,
+        selectedLocation: _selectedLocation?.coordinates,
+        onRecordingComplete: (path, duration) {
+          setState(() {
+            final recordingName = HiveService.resolveNextRecordingName(
+              pendingRecordings: _previewRecordings,
+              editingEntryId: widget.entry?.id,
+            );
+            _previewRecordings.add(
+              RecordedAudio(
+                path: path,
+                name: recordingName,
+                duration: duration,
+              ),
+            );
+          });
+          _closeSheet();
+        },
+        onAssetsSelected: (assets) {
+          setState(() {
+            final imagesAndVideos = assets
+                .where(
+                  (a) =>
+                      a.type == AssetType.image || a.type == AssetType.video,
+                )
+                .toList();
+            final audios =
+                assets.where((a) => a.type == AssetType.audio).toList();
+            final existingImageIds = _previewImages.map((e) => e.id).toSet();
+            imagesAndVideos.removeWhere(
+              (asset) => existingImageIds.contains(asset.id),
+            );
+            _previewImages.addAll(imagesAndVideos);
+            final existingAudioIds = _previewAudios.map((e) => e.id).toSet();
+            audios.removeWhere(
+              (asset) => existingAudioIds.contains(asset.id),
+            );
+            _previewAudios.addAll(audios);
+          });
+          _closeSheet();
+        },
+        onLocationSelected: (location) {
+          setState(() {
+            final link =
+                'geo:${location.latitude},${location.longitude}?q=${location.latitude},${location.longitude}';
+            _selectedLocation =
+                SelectedLocation(coordinates: location, link: link);
+          });
+          _closeSheet();
+        },
+        onPhotoTaken: (photo) {
+          setState(() {
+            final photoName = AppConstants.openJotImage.replaceFirst(
+              '%s',
+              (_previewPhotos.length + 1).toString(),
+            );
+            _previewPhotos.add(
+              CapturedPhoto(
+                file: photo,
+                name: photoName,
+              ),
+            );
+          });
+          _closeSheet();
+        },
+        onFilesPicked: (paths, type) {
+          setState(() {
+            if (type == AssetType.audio) {
+              for (final path in paths) {
+                final name = p.basename(path);
+                _previewRecordings.add(
+                  RecordedAudio(
+                    path: path,
+                    name: name,
+                    duration: Duration.zero,
+                    isShared: true,
+                    isMusic: true,
+                  ),
+                );
+              }
+            } else {
+              for (final path in paths) {
+                final name = p.basename(path);
+                _previewPhotos.add(
+                  CapturedPhoto(
+                    file: XFile(path),
+                    name: name,
+                  ),
+                );
+              }
+            }
+          });
+          _closeSheet();
+        },
+        onMoodChanged: (index) {
+          setState(() {
+            _selectedMoodIndex = index;
+          });
+        },
+        isPitchBlack: isPitchBlack,
       ),
-      padding: EdgeInsets.only(
-        left: 0.w,
-        right: 0.w,
-        top: 16.h,
-        bottom: totalBottomPadding,
-      ),
-      child: Column(
-        children: [
-          _buildSheetHandle(sheetThemeColors, isPitchBlack),
-          SizedBox(height: 16.h),
-          Expanded(
-            child: WriteJournalToolbarContent(
-              key: _contentKey,
-              selectedToolbarIcon: _selectedToolbarIcon,
-              scrollController: scrollController,
-              selectedMoodIndex: _selectedMoodIndex,
-              selectedLocation: _selectedLocation?.coordinates,
-              onMapMaximizeToggled: (isMaximized) {
-                _isMapMaximized = isMaximized;
-                if (_sheetController.isAttached) {
-                  final screenHeight = MediaQuery.of(context).size.height;
-                  final locationMinFraction = (460.h / screenHeight).clamp(_minFractionWithoutKeyboard, _maxChildSize);
+    );
 
-                  _sheetController.animateTo(
-                    isMaximized ? _maxChildSize : locationMinFraction,
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOut,
-                  );
-                }
-              },
-              onRecordingComplete: (path, duration) {
-                setState(() {
-                  final recordingName = AppConstants.openJotRecording
-                      .replaceFirst(
-                      '%s', (_previewRecordings.length + 1).toString());
-                  _previewRecordings.add(
-                    RecordedAudio(
-                      path: path,
-                      name: recordingName,
-                      duration: duration,
-                    ),
-                  );
-                });
-                _closeSheet();
-              },
-              onAssetsSelected: (assets) {
-                setState(() {
-                  final imagesAndVideos = assets
-                      .where(
-                        (a) =>
-                    a.type == AssetType.image ||
-                        a.type == AssetType.video,
-                  )
-                      .toList();
-                  final audios =
-                  assets.where((a) => a.type == AssetType.audio).toList();
-                  final existingImageIds =
-                  _previewImages.map((e) => e.id).toSet();
-                  imagesAndVideos.removeWhere(
-                        (asset) => existingImageIds.contains(asset.id),
-                  );
-                  _previewImages.addAll(imagesAndVideos);
-                  final existingAudioIds =
-                  _previewAudios.map((e) => e.id).toSet();
-                  audios.removeWhere(
-                        (asset) => existingAudioIds.contains(asset.id),
-                  );
-                  _previewAudios.addAll(audios);
-                });
-                _closeSheet();
-              },
-              onLocationSelected: (location) {
-                setState(() {
-                  final link =
-                      'geo:${location.latitude},${location.longitude}?q=${location.latitude},${location.longitude}';
-                  _selectedLocation =
-                      SelectedLocation(coordinates: location, link: link);
-                });
-                _closeSheet();
-              },
-              onPhotoTaken: (photo) {
-                setState(() {
-                  final photoName = AppConstants.openJotImage.replaceFirst(
-                    '%s',
-                    (_previewPhotos.length + 1).toString(),
-                  );
-                  _previewPhotos.add(
-                    CapturedPhoto(
-                      file: photo,
-                      name: photoName,
-                    ),
-                  );
-                });
-                _closeSheet();
-              },
-              onFilesPicked: (paths, type) {
-                setState(() {
-                  if (type == AssetType.audio) {
-                    for (final path in paths) {
-                      final name = p.basename(path);
-                      _previewRecordings.add(
-                        RecordedAudio(
-                          path: path,
-                          name: name,
-                          duration: Duration.zero,
-                          isShared: true,
-                        ),
-                      );
-                    }
-                  } else {
-                    for (final path in paths) {
-                      final name = p.basename(path);
-                      _previewPhotos.add(
-                        CapturedPhoto(
-                          file: XFile(path),
-                          name: name,
-                        ),
-                      );
-                    }
-                  }
-                });
-                _closeSheet();
-              },
-              onMoodChanged: (index) {
-                setState(() {
-                  _selectedMoodIndex = index;
-                });
-              },
-              isPitchBlack: isPitchBlack,
-            ),
-          ),
-        ],
+    return Material(
+      color: backgroundColor,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        padding: EdgeInsets.only(
+          left: 0.w,
+          right: 0.w,
+          top: isCamera ? 8.h : (isMic ? 12.h : 16.h),
+          bottom: totalBottomPadding,
+        ),
+        child: isMic
+            ? Stack(
+                children: [
+                  toolbarContent,
+                  Align(
+                    alignment: Alignment.topCenter,
+                    child: _buildSheetHandle(sheetThemeColors, isPitchBlack),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  _buildSheetHandle(sheetThemeColors, isPitchBlack),
+                  SizedBox(height: isCamera ? 8.h : 16.h),
+                  Expanded(child: toolbarContent),
+                ],
+              ),
       ),
     );
   }
@@ -2507,28 +1919,26 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     }
 
     // Show Dialog for physical back button
-    final action = await showCupertinoDialog<String>(
+    final action = await showAppAlertDialog<String>(
       context: context,
-      builder: (context) => CupertinoAlertDialog(
-        title: const Text(AppConstants.unsavedChanges),
-        content: const Text(AppConstants.unsavedChangesMessage),
-        actions: [
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, 'discard'),
-            isDestructiveAction: true,
-            child: const Text(AppConstants.discardChanges),
-          ),
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, 'draft'),
-            isDefaultAction: true,
-            child: const Text(AppConstants.saveAsDraft),
-          ),
-          CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, 'cancel'),
-            child: const Text(AppConstants.cancel),
-          ),
-        ],
-      ),
+      title: AppConstants.unsavedChanges.tr,
+      message: AppConstants.unsavedChangesMessage.tr,
+      actionsBuilder: (dialogContext) => [
+        AppAlertAction(
+          label: AppConstants.saveAsDraft.tr,
+          isDefault: true,
+          onPressed: () => Navigator.pop(dialogContext, 'draft'),
+        ),
+        AppAlertAction(
+          label: AppConstants.discardChanges.tr,
+          isDestructive: true,
+          onPressed: () => Navigator.pop(dialogContext, 'discard'),
+        ),
+        AppAlertAction(
+          label: AppConstants.cancel.tr,
+          onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+        ),
+      ],
     );
 
     if (action == 'discard') {
@@ -2542,7 +1952,7 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
     } else if (action == 'draft') {
       _isSavedOrDiscarded = true;
       _saveEntry(isDraft: true);
-      CustomToast.showToast(AppConstants.draftSaved);
+      CustomToast.showToast(AppConstants.draftSaved.tr);
       return true; // Allow pop
     }
 
@@ -2562,262 +1972,206 @@ class WriteJournalBottomSheetState extends State<WriteJournalBottomSheet>
 
     return WillPopScope(
       onWillPop: _onWillPop,
-      child: Scaffold(
-        backgroundColor: backgroundColor,
-        appBar: AppBar(
-          backgroundColor: backgroundColor,
-          elevation: 0,
-          automaticallyImplyLeading: false,
-          title: _buildHeader(appThemeColors),
-          titleSpacing: 14.w,
-        ),
-        resizeToAvoidBottomInset: false,
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final screenHeight = constraints.maxHeight;
-            return AnimatedBuilder(
-              animation: Listenable.merge([
-                _sheetController,
-                _focusNode,
-                _quillController,
-              ]),
-              builder: (context, child) {
-                final keyboardHeight = MediaQuery.of(context).viewInsets.bottom;
-                final isKeyboardVisible = keyboardHeight > 0;
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final screenHeight = constraints.maxHeight;
+          _bodyHeight = screenHeight;
+          final keyboardHeight = MediaQuery.viewInsetsOf(context).bottom;
+          final isKeyboardVisible = keyboardHeight > 0;
 
-                // Scroll the editor up when typing text
-                if (isKeyboardVisible && _focusNode.hasFocus) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted && _mainScrollController.hasClients) {
-                      unawaited(
-                        _mainScrollController.animateTo(
-                          _mainScrollController.position.maxScrollExtent,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOut,
-                        ),
-                      );
-                    }
-                  });
-                }
+          if (_sheetState == _SheetTransitionState.opening &&
+              !isKeyboardVisible &&
+              mounted) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _sheetState == _SheetTransitionState.opening) {
+                _openSheet(
+                  _selectedToolbarIcon!,
+                  afterKeyboardClose: true,
+                );
+                setState(() {
+                  _sheetState = _SheetTransitionState.open;
+                });
+              }
+            });
+          }
 
-                // Handle standard open transition logic
-                if (_sheetState == _SheetTransitionState.opening &&
-                    !isKeyboardVisible &&
-                    mounted) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted &&
-                        _sheetState == _SheetTransitionState.opening) {
-                      _openSheet(
-                        _selectedToolbarIcon!,
-                        afterKeyboardClose: true,
-                      );
-                      setState(() {
-                        _sheetState = _SheetTransitionState.open;
-                      });
-                    }
-                  });
-                }
+          _handleKeyboardInteraction(isKeyboardVisible);
 
-                // Track precisely when the keyboard begins to slide down to animate the map sheet concurrently
-                if (keyboardHeight < _previousKeyboardHeight && _wasKeyboardVisible && !_isKeyboardClosing) {
-                  _isKeyboardClosing = true;
-                  if (!_focusNode.hasFocus && _selectedToolbarIcon == Icons.location_on_rounded && !_isMapMaximized) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (_sheetController.isAttached && mounted) {
-                        final screenHeight = MediaQuery.of(context).size.height;
-                        final locationMinFraction = (460.h / screenHeight).clamp(_minFractionWithoutKeyboard, _maxChildSize);
-                        _sheetController.animateTo(
-                          locationMinFraction,
-                          duration: const Duration(milliseconds: 350),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    });
-                  }
-                } else if (keyboardHeight == 0) {
-                  _isKeyboardClosing = false;
-                }
-                _previousKeyboardHeight = keyboardHeight;
+          final maxSheetSize = _fullSheetFraction(screenHeight);
+          final safeBottom = MediaQuery.paddingOf(context).bottom;
+          final effectiveBottom = math.max(keyboardHeight, safeBottom);
 
-                // Fallback handling to trigger expansion and handle the main focus node
-                _handleKeyboardInteraction(isKeyboardVisible);
-
-                final currentSheetSize = _sheetController.isAttached
-                    ? _sheetController.size
-                    : (_activeSheetInitialSize ?? 0.0);
-
-                // Sheet height is now relative to FULL screen height because bottom is 0
-                final sheetHeight = _isDraggableSheetActive
-                    ? currentSheetSize * screenHeight
-                    : 0.0;
-
-                // We push the main text editor up by whichever is larger: the keyboard or the sheet
-                final bottomOffset = math.max(keyboardHeight, sheetHeight);
-
-                return Stack(
-                  children: [
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      bottom: bottomOffset,
-                      child: Padding(
-                        padding: EdgeInsets.only(
-                          left: 2.w,
-                          right: 2.w,
+          final behindSheet = RepaintBoundary(
+            child: Scaffold(
+              backgroundColor: backgroundColor,
+              appBar: AppBar(
+                backgroundColor: backgroundColor,
+                elevation: 0,
+                automaticallyImplyLeading: false,
+                title: _buildHeader(appThemeColors),
+                titleSpacing: 14.w,
+              ),
+              resizeToAvoidBottomInset: false,
+              body: LayoutBuilder(
+                builder: (context, editorConstraints) {
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => _focusNode.requestFocus(),
+                    child: SingleChildScrollView(
+                      controller: _mainScrollController,
+                      padding: EdgeInsets.only(
+                        left: 2.w,
+                        right: 2.w,
+                        bottom: effectiveBottom + 64.h,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: math.max(
+                            0.0,
+                            editorConstraints.maxHeight -
+                                effectiveBottom -
+                                64.h,
+                          ),
                         ),
                         child: Column(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: LayoutBuilder(
-                                builder: (context, constraints) {
-                                  return SingleChildScrollView(
-                                    controller: _mainScrollController,
-                                    child: ConstrainedBox(
-                                      constraints: BoxConstraints(
-                                        minHeight: constraints.maxHeight,
-                                      ),
-                                      child: IntrinsicHeight(
-                                        child: Column(
-                                          children: <Widget>[
-                                            SizedBox(height: 16.h),
-                                            Padding(
-                                              padding: EdgeInsets.symmetric(
-                                                horizontal: 14.w,
-                                              ),
-                                              child: Column(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  if (_isLoadingMedia)
-                                                    _buildMediaLoadingPlaceholder(),
-                                                  if (!_isLoadingMedia) ...[
-                                                    _buildImagePreview(),
-                                                    if ((_previewImages
-                                                        .isNotEmpty ||
-                                                        _previewPhotos
-                                                            .isNotEmpty) &&
-                                                        _previewAudios
-                                                            .isNotEmpty)
-                                                      SizedBox(height: 2.h),
-                                                    _buildAudioPreview(),
-                                                    if ((_previewImages
-                                                        .isNotEmpty ||
-                                                        _previewPhotos
-                                                            .isNotEmpty ||
-                                                        _previewAudios
-                                                            .isNotEmpty) &&
-                                                        _previewRecordings
-                                                            .isNotEmpty)
-                                                      SizedBox(height: 2.h),
-                                                    _buildRecordingsPreview(),
-                                                  ],
-                                                  SizedBox(height: 8.h),
-                                                ],
-                                              ),
-                                            ),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment: CrossAxisAlignment.start,
-                                                children: [
-                                                  _buildMoodField(appThemeColors),
-                                                  SizedBox(height: 16.h),
-                                                  _buildTagField(appThemeColors),
-                                                  SizedBox(height: 16.h),
-                                                  Expanded(
-                                                    child: _buildTextField(
-                                                      appThemeColors,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            SizedBox(height: 16.h),
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 14.w,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (_isLoadingMedia)
+                                    _buildMediaLoadingPlaceholder(),
+                                  if (!_isLoadingMedia)
+                                    _buildImagePreview(),
+                                  SizedBox(height: 8.h),
+                                ],
                               ),
                             ),
+                            _buildTagField(appThemeColors),
                             SizedBox(height: 16.h),
-                            _buildToolbar(),
+                            _buildTextField(appThemeColors),
                           ],
                         ),
                       ),
                     ),
-                    if (_isDraggableSheetActive &&
-                        _activeSheetMinSize != null &&
-                        _activeSheetInitialSize != null)
-                      _buildDraggableSheet(
-                        screenHeight,
-                        _activeSheetMinSize!,
-                        _activeSheetInitialSize!,
-                        keyboardHeight,
+                  );
+                },
+              ),
+            ),
+          );
+
+          return Stack(
+            children: [
+              AnimatedBuilder(
+                animation: Listenable.merge([_sheetController, _sheetSlideCurve]),
+                child: behindSheet,
+                builder: (context, cachedBehindSheet) {
+                  final currentSheetSize = _sheetController.isAttached
+                      ? _sheetController.size
+                      : (_activeSheetInitialSize ?? 0.0);
+                  final pushBackProgress =
+                      _isDraggableSheetActive && maxSheetSize > 0
+                          ? ((currentSheetSize / maxSheetSize) *
+                                  _sheetSlideCurve.value)
+                              .clamp(0.0, 1.0)
+                          : 0.0;
+                  if (pushBackProgress <= 0.005) {
+                    return cachedBehindSheet!;
+                  }
+                  final behindScale = 1.0 - 0.06 * pushBackProgress;
+                  final behindTopOffset = 8.h * pushBackProgress;
+                  final behindRadius = 16.r * pushBackProgress;
+
+                  return Stack(
+                    children: [
+                      if (pushBackProgress > 0.01)
+                        Positioned.fill(
+                          child: ColoredBox(
+                            color: Colors.black
+                                .withOpacity(0.55 * pushBackProgress),
+                          ),
+                        ),
+                      Transform.translate(
+                        offset: Offset(0, behindTopOffset),
+                        child: Transform.scale(
+                          scale: behindScale,
+                          alignment: Alignment.topCenter,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.vertical(
+                              top: Radius.circular(behindRadius),
+                            ),
+                            child: Stack(
+                              children: [
+                                cachedBehindSheet!,
+                                if (pushBackProgress > 0.01)
+                                  Positioned.fill(
+                                    child: GestureDetector(
+                                      onTap: _handleCloseSheetRequest,
+                                      child: ColoredBox(
+                                        color: Colors.black.withOpacity(
+                                            0.28 * pushBackProgress),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                  ],
-                );
-              },
-            );
-          },
-        ),
+                    ],
+                  );
+                },
+              ),
+              if (_isDraggableSheetActive &&
+                  _activeSheetMinSize != null &&
+                  _activeSheetInitialSize != null)
+                _buildDraggableSheet(
+                  screenHeight,
+                  _activeSheetMinSize!,
+                  _activeSheetInitialSize!,
+                  keyboardHeight,
+                ),
+              AnimatedBuilder(
+                animation: Listenable.merge([
+                  _sheetController,
+                  _sheetSlideCurve,
+                ]),
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: Listenable.merge([_focusNode, _quillController]),
+                    builder: (context, _) => _buildToolbar(),
+                  ),
+                ),
+                builder: (context, toolbarChild) {
+                  final anim = _sheetSlideCurve.value;
+                  final currentSheetSize = _sheetController.isAttached
+                      ? _sheetController.size
+                      : (_activeSheetInitialSize ?? 0.0);
+                  final sheetHeight = _isDraggableSheetActive
+                      ? (currentSheetSize * screenHeight) * anim
+                      : 0.0;
+                  final bottomOffset =
+                      math.max(safeBottom, math.max(keyboardHeight, sheetHeight));
+                  final sheetGap =
+                      (_isDraggableSheetActive && anim > 0.01) ? 2.0 : 0.0;
+                  return Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: bottomOffset + sheetGap,
+                    child: toolbarChild!,
+                  );
+                },
+              ),
+            ],
+          );
+        },
       ),
     );
-  }
-}
-
-class DashedBorderPainter extends CustomPainter {
-  const DashedBorderPainter({
-    required this.color,
-    required this.strokeWidth,
-    this.dashWidth = 4,
-    this.dashSpace = 4,
-    this.fillColor,
-  });
-
-  final Color color;
-  final double strokeWidth;
-  final double dashWidth;
-  final double dashSpace;
-  final Color? fillColor;
-
-  @override
-  void paint(Canvas canvas, ui.Size size) {
-    final rrect = ui.RRect.fromRectAndRadius(
-      ui.Rect.fromLTWH(0, 0, size.width, size.height),
-      ui.Radius.circular(size.height / 2),
-    );
-    if (fillColor != null) {
-      final fillPaint = ui.Paint()
-        ..color = fillColor!
-        ..style = ui.PaintingStyle.fill;
-      canvas.drawRRect(rrect, fillPaint);
-    }
-    final dashPaint = ui.Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..style = ui.PaintingStyle.stroke;
-    final path = ui.Path()..addRRect(rrect);
-    final dashPath = ui.Path();
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        dashPath.addPath(
-          metric.extractPath(distance, distance + dashWidth),
-          ui.Offset.zero,
-        );
-        distance += dashWidth + dashSpace;
-      }
-    }
-    canvas.drawPath(dashPath, dashPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant DashedBorderPainter oldDelegate) {
-    return oldDelegate.color != color ||
-        oldDelegate.strokeWidth != strokeWidth ||
-        oldDelegate.dashWidth != dashWidth ||
-        oldDelegate.dashSpace != dashSpace ||
-        oldDelegate.fillColor != fillColor;
   }
 }

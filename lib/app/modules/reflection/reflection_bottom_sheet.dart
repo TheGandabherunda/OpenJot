@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:get/get.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/core/constants.dart';
 
@@ -39,9 +40,9 @@ class _ReflectionBottomSheetState extends State<ReflectionBottomSheet> {
   @override
   Widget build(BuildContext context) {
     final appThemeColors = AppTheme.colorsOf(context);
-    final screenHeight = MediaQuery.of(context).size.height;
+    final screenHeight = MediaQuery.sizeOf(context).height;
 
-    return Container(
+    return SizedBox(
       height: screenHeight * 0.75,
       child: Material(
         child: Scaffold(
@@ -85,7 +86,7 @@ class _ReflectionBottomSheetState extends State<ReflectionBottomSheet> {
                     child: Stack(
                       children: [
                         Align(
-                          alignment: Alignment.topLeft,
+                          alignment: AlignmentDirectional.topStart,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 8, vertical: 2),
@@ -96,7 +97,7 @@ class _ReflectionBottomSheetState extends State<ReflectionBottomSheet> {
                                   24.0), // You can adjust the radius
                             ),
                             child: Text(
-                              AppConstants.reflectionTitle,
+                              AppConstants.reflectionTitle.tr,
                               style: TextStyle(
                                   color: appThemeColors.grey10,
                                   fontSize: 14,
@@ -108,7 +109,7 @@ class _ReflectionBottomSheetState extends State<ReflectionBottomSheet> {
                         ),
                         Center(
                           child: Text(
-                            _currentPrompt,
+                            _currentPrompt.tr,
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 color: appThemeColors.grey10,
@@ -119,7 +120,7 @@ class _ReflectionBottomSheetState extends State<ReflectionBottomSheet> {
                           ),
                         ),
                         Align(
-                          alignment: Alignment.bottomRight,
+                          alignment: AlignmentDirectional.bottomEnd,
                           child: Container(
                             decoration: BoxDecoration(
                               color: appThemeColors.grey5,
@@ -141,36 +142,38 @@ class _ReflectionBottomSheetState extends State<ReflectionBottomSheet> {
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 40.h),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: CustomButton(
-                    text: AppConstants.reflectButton,
-                    onPressed: () {
-                      // First, pop the current reflection bottom sheet.
-                      Navigator.of(context).pop();
+                child: CustomButton(
+                  expandWidth: true,
+                  text: AppConstants.reflectButton.tr,
+                  onPressed: () {
+                    final promptText = _currentPrompt.tr;
+                    final rootContext = Get.context ?? context;
+                    Navigator.of(context).pop();
 
-                      // Then, show the write journal bottom sheet, passing the current prompt.
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!rootContext.mounted) return;
                       showCupertinoModalBottomSheet(
-                        context: context,
+                        context: rootContext,
                         expand: true,
-                        backgroundColor: null,
+                        backgroundColor: Colors.transparent,
                         bounce: true,
                         animationCurve: Curves.easeOutCubic,
                         duration: const Duration(milliseconds: 400),
                         builder: (BuildContext modalContext) {
                           return SafeArea(
+                            bottom: false,
                             child: WriteJournalBottomSheet(
-                              initialText: _currentPrompt,
+                              initialText: promptText,
                               isFromReflection: true,
                             ),
                           );
                         },
                       );
-                    },
-                    color: appThemeColors.primary,
-                    textColor: appThemeColors.onPrimary,
-                    textPadding: EdgeInsets.only(top: 12.h, bottom: 12.h),
-                  ),
+                    });
+                  },
+                  color: appThemeColors.primary,
+                  textColor: appThemeColors.onPrimary,
+                  textPadding: EdgeInsets.only(top: 12.h, bottom: 12.h),
                 ),
               ),
             ],

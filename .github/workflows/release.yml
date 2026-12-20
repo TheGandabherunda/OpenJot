@@ -27,7 +27,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.41.2' # Or flutter-version-file: pubspec.yaml
+          flutter-version: '3.50.1' # Or flutter-version-file: pubspec.yaml
 
       - name: Display Flutter Version
         run: flutter --version
@@ -51,12 +51,29 @@ jobs:
           flutter build apk --release
           flutter build apk --release --split-per-abi
 
+      - name: Rename Release APKs with Version
+        run: |
+          VERSION_NAME=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*([^+[:space:]]+).*/\1/')
+          OUT_DIR="build/app/outputs/flutter-apk"
+          for apk in "$OUT_DIR"/app-release.apk "$OUT_DIR"/app-*-release.apk; do
+            [ -e "$apk" ] || continue
+            base=$(basename "$apk")
+            suffix="${base#app-}"
+            new_name="OpenJot-v${VERSION_NAME}-${suffix}"
+            mv -f "$apk" "$OUT_DIR/$new_name"
+            if [ -e "${apk}.sha1" ]; then
+              mv -f "${apk}.sha1" "$OUT_DIR/${new_name}.sha1"
+            fi
+            echo "Renamed $base -> $new_name"
+          done
+
       - name: Show APK Version Info
         run: |
           AaptPath=$(ls ${ANDROID_HOME}/build-tools/*/aapt | sort -V | tail -n 1)
           echo "Using aapt from: $AaptPath"
 
-          for apk in build/app/outputs/flutter-apk/*.apk; do
+          for apk in build/app/outputs/flutter-apk/OpenJot-v*-release.apk; do
+            [ -e "$apk" ] || continue
             echo ""
             echo "APK: $apk"
             $AaptPath dump badging "$apk" | grep versionCode
@@ -66,4 +83,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: app-release-apk
-          path: build/app/outputs/flutter-apk/
+          path: build/app/outputs/flutter-apk/OpenJot-v*-release.apk*

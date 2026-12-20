@@ -34,7 +34,7 @@ class DraftsView extends GetView<HomeController> {
         surfaceTintColor: Colors.transparent,
         iconTheme: IconThemeData(color: appThemeColors.grey1),
         title: Text(
-          AppConstants.drafts,
+          AppConstants.drafts.tr,
           style: TextStyle(
             fontFamily: AppConstants.font,
             color: appThemeColors.grey10,
@@ -51,7 +51,7 @@ class DraftsView extends GetView<HomeController> {
         if (drafts.isEmpty) {
           return Center(
             child: Text(
-              AppConstants.noDraftsYet,
+              AppConstants.noDraftsYet.tr,
               style: TextStyle(
                 fontFamily: AppConstants.font,
                 letterSpacing: -0.2,
@@ -63,11 +63,13 @@ class DraftsView extends GetView<HomeController> {
         }
         return ListView.separated(
           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+          addAutomaticKeepAlives: false,
           itemCount: drafts.length,
           separatorBuilder: (context, index) => SizedBox(height: 16.h),
           itemBuilder: (context, index) {
             final entry = drafts[index];
             return JournalTile(
+              key: ValueKey(entry.id),
               entry: entry,
               onTap: () {
                 // Drafts open straight into the editor.
@@ -77,6 +79,7 @@ class DraftsView extends GetView<HomeController> {
                   backgroundColor: Colors.transparent,
                   builder: (modalContext) {
                     return SafeArea(
+                      bottom: false,
                       child: WriteJournalBottomSheet(entry: entry),
                     );
                   },

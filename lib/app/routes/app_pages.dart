@@ -5,6 +5,7 @@ import 'package:open_jot/app/modules/home/home_view.dart';
 import 'package:open_jot/app/modules/onboarding/onboarding_binding.dart';
 import 'package:open_jot/app/modules/onboarding/onboarding_view.dart';
 import 'package:open_jot/app/modules/settings/about_screen.dart';
+import 'package:open_jot/app/modules/settings/privacy_policy_screen.dart';
 import 'package:open_jot/app/modules/settings/terms_and_conditions_screen.dart';
 import 'package:open_jot/app/routes/app_routes.dart';
 
@@ -17,6 +18,7 @@ class AppPages {
   static const APP_LOCK = Routes.APP_LOCK;
   static const ABOUT = Routes.ABOUT;
   static const TERMS = Routes.TERMS;
+  static const PRIVACY_POLICY = Routes.PRIVACY_POLICY;
 
   // List of all GetPage objects, defining routes, pages, and their bindings
   static final routes = [
@@ -41,6 +43,10 @@ class AppPages {
     GetPage(
       name: Routes.TERMS,
       page: () => const TermsAndConditionsScreen(),
+    ),
+    GetPage(
+      name: Routes.PRIVACY_POLICY,
+      page: () => const PrivacyPolicyScreen(),
     ),
   ];
 }

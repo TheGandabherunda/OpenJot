@@ -13,21 +13,26 @@ import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/core/constants.dart';
+import 'package:open_jot/app/core/services/hive_service.dart';
 import 'package:open_jot/app/core/services/permission_service.dart';
 import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/core/widgets/app_alert_dialog.dart';
+import 'package:open_jot/app/core/widgets/audio_spectrum_waveform.dart';
 import 'package:open_jot/app/core/widgets/camera_view.dart';
 import 'package:open_jot/app/core/widgets/custom_button.dart';
 import 'package:open_jot/app/core/widgets/custom_slider.dart';
 import 'package:open_jot/app/core/widgets/location_map_view.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:open_jot/app/modules/media_preview/media_preview_bottom_sheet.dart';
+import 'package:open_jot/app/utils/bloub_mood.dart';
+import 'package:open_jot/app/utils/mood_helper.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:photo_manager/photo_manager.dart' hide LatLng;
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
-import 'package:progressive_blur/progressive_blur.dart';
+import 'package:open_jot/app/core/widgets/progressive_edge_blur.dart';
 import 'package:record/record.dart';
-import 'package:shimmer/shimmer.dart';
 
 class WriteJournalToolbarContent extends StatefulWidget {
   const WriteJournalToolbarContent({
@@ -68,9 +73,11 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   int _selectedSegment = 0;
   PermissionStatus? _permissionStatus;
   Map<DateTime, List<AssetEntity>> _groupedAssets = {};
+  List<DateTime> _sortedDates = const <DateTime>[];
   bool _isLoading = false;
   bool _isLoadingMore = false;
   final List<AssetEntity> _selectedAssets = [];
+  final Set<String> _selectedAssetIds = <String>{};
 
   // Folder & Pagination Variables
   int _currentPage = 0;
@@ -85,7 +92,9 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   void initState() {
     super.initState();
     widget.scrollController.addListener(_onScroll);
-    unawaited(_requestPermission());
+    if (widget.selectedToolbarIcon == Icons.image_rounded) {
+      unawaited(_requestPermission());
+    }
   }
 
   @override
@@ -94,6 +103,12 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
     if (widget.scrollController != oldWidget.scrollController) {
       oldWidget.scrollController.removeListener(_onScroll);
       widget.scrollController.addListener(_onScroll);
+    }
+    if (widget.selectedToolbarIcon == Icons.image_rounded &&
+        oldWidget.selectedToolbarIcon != Icons.image_rounded &&
+        _groupedAssets.isEmpty &&
+        !_isLoading) {
+      unawaited(_requestPermission());
     }
   }
 
@@ -112,11 +127,13 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   void clearUnsavedContent() {
     setState(() {
       _selectedAssets.clear();
+      _selectedAssetIds.clear();
     });
     _audioRecorderKey.currentState?.discardRecording(showDialog: false);
   }
 
   void _onScroll() {
+    if (widget.selectedToolbarIcon != Icons.image_rounded) return;
     if (!widget.scrollController.hasClients) return;
     final position = widget.scrollController.position;
     if (position.pixels >= position.maxScrollExtent - 200) {
@@ -146,6 +163,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
       } else {
         _isLoading = true;
         _groupedAssets = {};
+        _sortedDates = const <DateTime>[];
         _currentPage = 0;
         _hasMore = true;
       }
@@ -192,7 +210,15 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
       _selectedAlbum ??= _albums.firstWhere((a) => a.isAll, orElse: () => _albums.first);
     }
 
-    if (_selectedAlbum == null) return;
+    if (_selectedAlbum == null) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isLoadingMore = false;
+        });
+      }
+      return;
+    }
 
     final start = _currentPage * _pageSize;
     final end = start + _pageSize;
@@ -212,10 +238,13 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         );
         grouped.putIfAbsent(date, () => []).add(asset);
       }
+      final nextSortedDates = grouped.keys.toList()
+        ..sort((a, b) => b.compareTo(a));
 
       if (mounted) {
         setState(() {
           _groupedAssets = grouped;
+          _sortedDates = nextSortedDates;
           _currentPage++;
         });
       }
@@ -255,11 +284,11 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
     final yesterday = DateTime(now.year, now.month, now.day - 1);
 
     if (date == today) {
-      return AppConstants.today;
+      return AppConstants.today.tr;
     } else if (date == yesterday) {
-      return AppConstants.yesterday;
+      return AppConstants.yesterday.tr;
     } else {
-      return '${AppConstants.months[date.month - 1]} ${date.day}, ${date.year}';
+      return '${AppConstants.months[date.month - 1].tr} ${date.day}, ${date.year}';
     }
   }
 
@@ -282,6 +311,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         onRemove: (item) {
           setState(() {
             _selectedAssets.removeWhere((asset) => asset.id == item.id);
+            _selectedAssetIds.remove(item.id);
           });
         },
       ),
@@ -356,21 +386,29 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(6.r),
-                  child: Image(
-                    image: AssetEntityImageProvider(
-                      lastAsset,
-                      isOriginal: false,
-                      thumbnailSize: const ThumbnailSize.square(150),
-                      thumbnailFormat: ThumbnailFormat.jpeg,
-                    ),
-                    fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) => Icon(
-                      lastAsset.type == AssetType.audio
-                          ? Icons.audiotrack
-                          : Icons.image,
-                      color: colors.grey1,
-                    ),
-                  ),
+                  child: lastAsset.type == AssetType.audio
+                      ? Container(
+                          color: Colors.deepPurple.shade800,
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.music_note_rounded,
+                            color: Colors.white,
+                            size: 22.sp,
+                          ),
+                        )
+                      : Image(
+                          image: AssetEntityImageProvider(
+                            lastAsset,
+                            isOriginal: false,
+                            thumbnailSize: const ThumbnailSize.square(300),
+                            thumbnailFormat: ThumbnailFormat.jpeg,
+                          ),
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) => Icon(
+                            Icons.image,
+                            color: colors.grey1,
+                          ),
+                        ),
                 ),
               ),
             ),
@@ -401,119 +439,150 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         assetType = AssetType.other;
     }
 
-    final result = await FilePicker.platform.pickFiles(
+    final files = await FilePicker.pickFiles(
       type: type,
-      allowMultiple: true,
     );
 
-    if (result != null && result.paths.isNotEmpty) {
-      final paths = result.paths.whereType<String>().toList();
-      widget.onFilesPicked?.call(paths, assetType);
+    if (files.isNotEmpty) {
+      final appDocDir = await getApplicationDocumentsDirectory();
+      final mediaDir = Directory(p.join(appDocDir.path, 'media'));
+      if (!await mediaDir.exists()) {
+        await mediaDir.create(recursive: true);
+      }
+      final paths = <String>[];
+      for (final f in files) {
+        final targetName = f.name.isNotEmpty
+            ? '${DateTime.now().millisecondsSinceEpoch}_${p.basename(f.name)}'
+            : '${DateTime.now().millisecondsSinceEpoch}_picked';
+        final persistentFile = File(p.join(mediaDir.path, targetName));
+        if (f.path != null) {
+          final picked = File(f.path!);
+          if (await picked.exists()) {
+            await picked.copy(persistentFile.path);
+            paths.add(persistentFile.path);
+          } else {
+            paths.add(f.path!);
+          }
+        } else {
+          await persistentFile.writeAsBytes(await f.readAsBytes());
+          paths.add(persistentFile.path);
+        }
+      }
+      if (paths.isNotEmpty) {
+        widget.onFilesPicked?.call(paths, assetType);
+      }
     }
   }
 
   Widget _buildAlbumChips(AppThemeColors colors) {
-    return SizedBox(
-      height: 36.h,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: 16.w),
-        itemCount: _albums.length + 2,
-        itemBuilder: (context, index) {
-          if (index == 0) {
+    return RepaintBoundary(
+      child: SizedBox(
+        height: 36.h,
+        child: ListView.builder(
+          scrollDirection: Axis.horizontal,
+          cacheExtent: 320.0,
+          padding: EdgeInsets.symmetric(horizontal: 16.w),
+          itemCount: _albums.length + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Padding(
+                padding: EdgeInsets.only(right: 8.w),
+                child: GestureDetector(
+                  onTap: _pickFiles,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: 16.w),
+                    decoration: BoxDecoration(
+                      color: colors.grey4,
+                      borderRadius: BorderRadius.circular(20.r),
+                      border: Border.all(color: colors.grey3, width: 1),
+                    ),
+                    alignment: Alignment.center,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.folder_open_rounded,
+                          size: 18.sp,
+                          color: colors.grey10,
+                        ),
+                        SizedBox(width: 6.w),
+                        Text(
+                          AppConstants.browse.tr,
+                          style: TextStyle(
+                            color: colors.grey10,
+                            fontSize: 13.sp,
+                            fontWeight: FontWeight.w500,
+                            decoration: TextDecoration.none,
+                            fontFamily: AppConstants.font,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+
+            if (index == 1) {
+              return Padding(
+                padding: EdgeInsets.only(right: 8.w),
+                child: Icon(
+                  Icons.more_vert_rounded,
+                  size: 20.sp,
+                  color: colors.grey2,
+                ),
+              );
+            }
+
+            final album = _albums[index - 2];
+            final isSelected = album == _selectedAlbum;
+
+            // Provide a friendly name for the album
+            String albumName = album.isAll ? AppConstants.all.tr : album.name;
+            if (albumName.isEmpty) albumName = AppConstants.folder.tr;
+
             return Padding(
               padding: EdgeInsets.only(right: 8.w),
               child: GestureDetector(
-                onTap: _pickFiles,
+                onTap: () {
+                  if (!isSelected) {
+                    setState(() {
+                      _selectedAlbum = album;
+                    });
+                    _fetchMedia(loadMore: false);
+                  }
+                },
                 child: Container(
                   padding: EdgeInsets.symmetric(horizontal: 16.w),
                   decoration: BoxDecoration(
-                    color: colors.grey4,
+                    color: isSelected
+                        ? Theme.of(context).primaryColor
+                        : colors.grey4,
                     borderRadius: BorderRadius.circular(20.r),
-                    border: Border.all(color: colors.grey3, width: 1),
+                    border: Border.all(
+                      color: isSelected
+                          ? Theme.of(context).primaryColor
+                          : colors.grey3,
+                      width: 1,
+                    ),
                   ),
                   alignment: Alignment.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.folder_open_rounded,
-                        size: 18.sp,
-                        color: colors.grey10,
-                      ),
-                      SizedBox(width: 6.w),
-                      Text(
-                        AppConstants.browse,
-                        style: TextStyle(
-                          color: colors.grey10,
-                          fontSize: 13.sp,
-                          fontWeight: FontWeight.w500,
-                          decoration: TextDecoration.none,
-                          fontFamily: AppConstants.font,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    albumName,
+                    style: TextStyle(
+                      color: isSelected ? colors.grey8 : colors.grey10,
+                      fontSize: 13.sp,
+                      fontWeight:
+                          isSelected ? FontWeight.w600 : FontWeight.w400,
+                      decoration: TextDecoration.none,
+                      fontFamily: AppConstants.font,
+                    ),
                   ),
                 ),
               ),
             );
-          }
-
-          if (index == 1) {
-            return Padding(
-              padding: EdgeInsets.only(right: 8.w),
-              child: Icon(
-                Icons.more_vert_rounded,
-                size: 20.sp,
-                color: colors.grey2,
-              ),
-            );
-          }
-
-          final album = _albums[index - 2];
-          final isSelected = album == _selectedAlbum;
-
-          // Provide a friendly name for the album
-          String albumName = album.isAll ? AppConstants.all : album.name;
-          if (albumName.isEmpty) albumName = AppConstants.folder;
-
-          return Padding(
-            padding: EdgeInsets.only(right: 8.w),
-            child: GestureDetector(
-              onTap: () {
-                if (!isSelected) {
-                  setState(() {
-                    _selectedAlbum = album;
-                  });
-                  _fetchMedia(loadMore: false);
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: EdgeInsets.symmetric(horizontal: 16.w),
-                decoration: BoxDecoration(
-                  color: isSelected ? Theme.of(context).primaryColor : colors.grey4,
-                  borderRadius: BorderRadius.circular(20.r),
-                  border: Border.all(
-                    color: isSelected ? Theme.of(context).primaryColor : colors.grey3,
-                    width: 1,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  albumName,
-                  style: TextStyle(
-                    color: isSelected ? colors.grey8 : colors.grey10,
-                    fontSize: 13.sp,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
-                    decoration: TextDecoration.none,
-                    fontFamily: AppConstants.font,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -549,7 +618,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         onMaximizeToggled: widget.onMapMaximizeToggled,
       );
     } else if (widget.selectedToolbarIcon == Icons.sentiment_satisfied_rounded) {
-      content = _MoodSelectorView(
+      content = MoodSelectorView(
         scrollController: widget.scrollController,
         onMoodChanged: widget.onMoodChanged,
         initialMoodIndex: widget.selectedMoodIndex,
@@ -559,8 +628,9 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
       final Map<IconData, String> contentMap = {
         Icons.format_quote_rounded: AppConstants.contentForQuote,
       };
-      final contentText = contentMap[widget.selectedToolbarIcon] ??
-          AppConstants.noContentSelected;
+      final contentText = (contentMap[widget.selectedToolbarIcon] ??
+              AppConstants.noContentSelected)
+          .tr;
       content = ListView(
         controller: widget.scrollController,
         padding: EdgeInsets.zero,
@@ -578,146 +648,152 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
         ],
       );
     } else {
-      final isDark = Theme.of(context).brightness == Brightness.dark;
-
-      // SLIVER REFACTOR: Combines the headers, media grids, loaders, and empty states
-      // entirely into a single CustomScrollView with a ProgressiveBlurWidget to match home screen.
-      content = Stack(
+      final mediaHeader = Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          ProgressiveBlurWidget(
-            sigma: 25.0,
-            linearGradientBlur: const LinearGradientBlur(
-              values: [0, 0, 0.23, 1],
-              stops: [0.0, 0.12, 0.88, 1.0],
-              start: Alignment.topCenter,
-              end: Alignment.bottomCenter,
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16.w),
+            child: SizedBox(
+              width: double.infinity,
+              child: CupertinoSlidingSegmentedControl<int>(
+                backgroundColor: colors.grey3,
+                thumbColor: colors.grey5,
+                children: {
+                  0: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8.h),
+                    child: Text(
+                      AppConstants.photos.tr,
+                      style: TextStyle(
+                        color: colors.grey10,
+                        decoration: TextDecoration.none,
+                        fontSize: 14.sp,
+                        fontFamily: AppConstants.font,
+                      ),
+                    ),
+                  ),
+                  1: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8.h),
+                    child: Text(
+                      AppConstants.videos.tr,
+                      style: TextStyle(
+                        color: colors.grey10,
+                        decoration: TextDecoration.none,
+                        fontSize: 14.sp,
+                        fontFamily: AppConstants.font,
+                      ),
+                    ),
+                  ),
+                  2: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8.h),
+                    child: Text(
+                      AppConstants.audio.tr,
+                      style: TextStyle(
+                        color: colors.grey10,
+                        decoration: TextDecoration.none,
+                        fontSize: 14.sp,
+                        fontFamily: AppConstants.font,
+                      ),
+                    ),
+                  ),
+                },
+                onValueChanged: (int? value) {
+                  if (value != null) {
+                    setState(() {
+                      _selectedSegment = value;
+                      _selectedAssets.clear();
+                      _selectedAssetIds.clear();
+                      _albums.clear();
+                      _selectedAlbum = null;
+                    });
+                    unawaited(_requestPermission());
+                  }
+                },
+                groupValue: _selectedSegment,
+              ),
             ),
-            tintColor: widget.isPitchBlack
-                ? (isDark ? Colors.black : Colors.white).withOpacity(0.15)
-                : colors.grey5.withOpacity(0.15),
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                return true;
-              },
-              child: CustomScrollView(
-                controller: widget.scrollController,
-                slivers: [
-                  // 1. Fixed height headers (Segmented Control & Album Chips)
-                  SliverToBoxAdapter(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: double.infinity,
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 16.w),
-                            child: CupertinoSlidingSegmentedControl<int>(
-                              backgroundColor: colors.grey3,
-                              thumbColor: colors.grey5,
-                              children: {
-                                0: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8.h),
-                                  child: Text(
-                                    AppConstants.photos,
-                                    style: TextStyle(
-                                      color: colors.grey10,
-                                      decoration: TextDecoration.none,
-                                      fontSize: 14.sp,
-                                      fontFamily: AppConstants.font,
-                                    ),
-                                  ),
-                                ),
-                                1: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8.h),
-                                  child: Text(
-                                    AppConstants.videos,
-                                    style: TextStyle(
-                                      color: colors.grey10,
-                                      decoration: TextDecoration.none,
-                                      fontSize: 14.sp,
-                                      fontFamily: AppConstants.font,
-                                    ),
-                                  ),
-                                ),
-                                2: Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 8.h),
-                                  child: Text(
-                                    AppConstants.audio,
-                                    style: TextStyle(
-                                      color: colors.grey10,
-                                      decoration: TextDecoration.none,
-                                      fontSize: 14.sp,
-                                      fontFamily: AppConstants.font,
-                                    ),
-                                  ),
-                                ),
-                              },
-                              onValueChanged: (int? value) {
-                                if (value != null) {
-                                  setState(() {
-                                    _selectedSegment = value;
-                                    _selectedAssets.clear();
-                                    _albums.clear();
-                                    _selectedAlbum = null;
-                                  });
-                                  unawaited(_requestPermission());
-                                }
-                              },
-                              groupValue: _selectedSegment,
+          ),
+          SizedBox(height: 16.h),
+          if (!_isLoading && _permissionStatus?.isGranted == true) ...[
+            _buildAlbumChips(colors),
+            SizedBox(height: 12.h),
+          ],
+        ],
+      );
+      content = LayoutBuilder(
+        builder: (context, constraints) {
+          return Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                child: SingleChildScrollView(
+                  primary: false,
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: mediaHeader,
+                ),
+              ),
+              Expanded(
+            child: RepaintBoundary(
+              child: Stack(
+                children: [
+                  NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    return true;
+                  },
+                  child: CustomScrollView(
+                    controller: widget.scrollController,
+                    slivers: [
+                      if (_isLoading)
+                        _buildSkeletonSliver(colors)
+                      else if (_permissionStatus == null)
+                        const SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (!_permissionStatus!.isGranted)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: _buildPermissionDenied(colors),
+                        )
+                      else if (_groupedAssets.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(
+                            child: Text(
+                              AppConstants.noMediaFound.tr.replaceFirst(
+                                  '%s',
+                                  _getTabName(_selectedSegment).toLowerCase()),
+                              style: TextStyle(
+                                color: colors.grey10,
+                                decoration: TextDecoration.none,
+                                fontFamily: AppConstants.font,
+                              ),
                             ),
                           ),
-                        ),
-                        SizedBox(height: 16.h),
-                        if (!_isLoading && _permissionStatus?.isGranted == true) ...[
-                          _buildAlbumChips(colors),
-                          SizedBox(height: 12.h),
-                        ],
-                      ],
-                    ),
-                  ),
+                        )
+                      else
+                        ..._buildMediaSlivers(colors),
 
-                  // 2. Dynamic Content States
-                  if (_isLoading)
-                    _buildSkeletonSliver(colors)
-                  else if (_permissionStatus == null)
-                    const SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  else if (!_permissionStatus!.isGranted)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _buildPermissionDenied(colors),
-                    )
-                  else if (_groupedAssets.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: Text(
-                          AppConstants.noMediaFound.replaceFirst(
-                              '%s', _getTabName(_selectedSegment).toLowerCase()),
-                          style: TextStyle(
-                            color: colors.grey10,
-                            decoration: TextDecoration.none,
-                            fontFamily: AppConstants.font,
-                          ),
+                      // 3. Pagination Loader / Bottom Padding
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.only(top: 16.h, bottom: 80.h),
+                          child: _isLoadingMore
+                              ? const Center(child: CircularProgressIndicator())
+                              : const SizedBox.shrink(),
                         ),
                       ),
-                    )
-                  else
-                    ..._buildMediaSlivers(colors),
-
-                  // 3. Pagination Loader / Bottom Padding
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.only(top: 16.h, bottom: 80.h),
-                      child: _isLoadingMore
-                          ? const Center(child: CircularProgressIndicator())
-                          : const SizedBox.shrink(),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 60.h,
+            child: const ProgressiveEdgeBlur(
+              edge: ProgressiveBlurEdge.bottom,
+              sigma: 12,
+              curve: Curves.easeIn,
             ),
           ),
           Positioned(
@@ -749,67 +825,98 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                               widget.onAssetsSelected?.call(_selectedAssets);
                               setState(() {
                                 _selectedAssets.clear();
+                                _selectedAssetIds.clear();
                               });
                             },
-                            child: Container(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 24.w,
-                                vertical: 14.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).primaryColor,
-                                borderRadius: BorderRadius.circular(60.r),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Theme.of(context)
-                                        .primaryColor
-                                        .withOpacity(0.3),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    AppConstants.add,
-                                    style: TextStyle(
-                                      color: colors.grey8,
-                                      fontSize: 16.sp,
-                                      fontWeight: FontWeight.w600,
-                                      fontFamily: AppConstants.font,
-                                      decoration: TextDecoration.none,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  height: 44.h,
+                                  padding:
+                                      EdgeInsets.symmetric(horizontal: 20.w),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).primaryColor,
+                                    borderRadius:
+                                        const BorderRadiusDirectional.horizontal(
+                                      start: Radius.circular(50),
+                                      end: Radius.circular(16),
                                     ),
                                   ),
-                                  SizedBox(width: 12.w),
-                                  Container(
-                                    constraints: BoxConstraints(
-                                      minWidth: 26.w,
-                                      minHeight: 26.w,
-                                    ),
-                                    padding: EdgeInsets.symmetric(horizontal: 6.w),
-                                    decoration: BoxDecoration(
-                                      color: colors.error, // Red notification badge
-                                      borderRadius: BorderRadius.circular(13.w),
-                                    ),
-                                    alignment: Alignment.center,
+                                  child: Center(
                                     child: Text(
-                                      '${_selectedAssets.length}',
+                                      AppConstants.add.tr,
+                                      textAlign: TextAlign.center,
+                                      textHeightBehavior:
+                                          const TextHeightBehavior(
+                                        applyHeightToFirstAscent: false,
+                                        applyHeightToLastDescent: false,
+                                      ),
                                       style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14.sp,
-                                        fontWeight: FontWeight.bold,
+                                        color: colors.grey8,
+                                        fontSize: 18.sp,
+                                        fontWeight: FontWeight.w600,
                                         fontFamily: AppConstants.font,
-                                        height: 1.0,
                                         decoration: TextDecoration.none,
                                       ),
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 2),
+                                Container(
+                                  height: 44.h,
+                                  constraints: BoxConstraints(minWidth: 44.h),
+                                  padding: EdgeInsets.symmetric(
+                                      horizontal: 10.w),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(context).primaryColor,
+                                    borderRadius:
+                                        const BorderRadiusDirectional.horizontal(
+                                      start: Radius.circular(16),
+                                      end: Radius.circular(50),
+                                    ),
+                                  ),
+                                  child: Center(
+                                    widthFactor: 1.0,
+                                    child: Container(
+                                      constraints: BoxConstraints(
+                                        minWidth: 26.w,
+                                        minHeight: 26.w,
+                                      ),
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 6.w,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.error,
+                                        borderRadius: BorderRadius.circular(13.w),
+                                      ),
+                                      child: Center(
+                                        widthFactor: 1.0,
+                                        heightFactor: 1.0,
+                                        child: Text(
+                                          '${_selectedAssets.length}',
+                                          textAlign: TextAlign.center,
+                                          textHeightBehavior:
+                                              const TextHeightBehavior(
+                                            applyHeightToFirstAscent: false,
+                                            applyHeightToLastDescent: false,
+                                          ),
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14.sp,
+                                            fontWeight: FontWeight.bold,
+                                            fontFamily: AppConstants.font,
+                                            decoration: TextDecoration.none,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          SizedBox(width: 68.w),
                         ],
                       ),
                     )
@@ -817,6 +924,12 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
             ),
           ),
         ],
+              ),
+            ),
+          ),
+        ],
+      );
+        },
       );
     }
 
@@ -836,15 +949,11 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
           mainAxisSpacing: 4,
         ),
         delegate: SliverChildBuilderDelegate(
-              (context, index) {
-            return Shimmer.fromColors(
-              baseColor: colors.grey3,
-              highlightColor: colors.grey4,
-              child: ClipRRect(
+          (context, index) {
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.grey4,
                 borderRadius: BorderRadius.circular(8.r),
-                child: Container(
-                  color: colors.grey3,
-                ),
               ),
             );
           },
@@ -855,13 +964,13 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   }
 
   List<Widget> _buildMediaSlivers(AppThemeColors colors) {
-    final sortedDates = _groupedAssets.keys.toList()
-      ..sort((a, b) => b.compareTo(a));
+    final sortedDates = _sortedDates;
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final overlayColor =
     (isDark ? colors.grey7 : colors.grey10).withOpacity(0.5);
     final onOverlayColor = isDark ? colors.grey10 : colors.grey7;
+    final primaryColor = Theme.of(context).primaryColor;
 
     final slivers = <Widget>[];
 
@@ -902,7 +1011,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                 }
 
                 final asset = assetsForDate[index];
-                final isSelected = _selectedAssets.contains(asset);
+                final isSelected = _selectedAssetIds.contains(asset.id);
 
                 Widget child;
                 if (asset.type == AssetType.audio) {
@@ -911,50 +1020,47 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
                   child = AssetThumbnailItem(asset: asset, colors: colors);
                 }
 
-                return AnimatedGridItem(
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (isSelected) {
-                          _selectedAssets.remove(asset);
-                        } else {
-                          _selectedAssets.add(asset);
-                        }
-                      });
-                    },
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(8.r),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          child,
-                          AnimatedOpacity(
-                            duration: const Duration(milliseconds: 200),
-                            opacity: isSelected ? 1.0 : 0.0,
-                            curve: Curves.easeOut,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: overlayColor,
-                                border: Border.all(
-                                  color: Theme.of(context).primaryColor,
-                                  width: 1.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8.r),
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      if (isSelected) {
+                        _selectedAssetIds.remove(asset.id);
+                        _selectedAssets.removeWhere((a) => a.id == asset.id);
+                      } else {
+                        _selectedAssetIds.add(asset.id);
+                        _selectedAssets.add(asset);
+                      }
+                    });
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8.r),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        child,
+                        if (isSelected)
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: overlayColor,
+                              border: Border.all(
+                                color: primaryColor,
+                                width: 1.5,
                               ),
-                              child: Icon(
-                                Icons.check_circle,
-                                color: onOverlayColor,
-                                size: 24.sp,
-                              ),
+                              borderRadius: BorderRadius.circular(8.r),
+                            ),
+                            child: Icon(
+                              Icons.check_circle,
+                              color: onOverlayColor,
+                              size: 24.sp,
                             ),
                           ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
                 );
               },
               childCount: _groupedAssets[date]?.length ?? 0,
+              addAutomaticKeepAlives: false,
             ),
           ),
         ),
@@ -1019,7 +1125,7 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Text(
-          AppConstants.permissionRequired.replaceFirst(
+          AppConstants.permissionRequired.tr.replaceFirst(
               '%s', _getTabName(_selectedSegment).toLowerCase()),
           textAlign: TextAlign.center,
           style: TextStyle(
@@ -1033,9 +1139,9 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
           onPressed: () {
             unawaited(openAppSettings());
           },
-          child: const Text(
-            AppConstants.openSettings,
-            style: TextStyle(
+          child: Text(
+            AppConstants.openSettings.tr,
+            style: const TextStyle(
               decoration: TextDecoration.none,
               fontFamily: AppConstants.font,
             ),
@@ -1048,11 +1154,11 @@ class WriteJournalToolbarContentState extends State<WriteJournalToolbarContent> 
   String _getTabName(int index) {
     switch (index) {
       case 0:
-        return AppConstants.photos;
+        return AppConstants.photos.tr;
       case 1:
-        return AppConstants.videos;
+        return AppConstants.videos.tr;
       case 2:
-        return AppConstants.audio;
+        return AppConstants.audio.tr;
       default:
         return '';
     }
@@ -1076,7 +1182,7 @@ class AssetThumbnailItem extends StatelessWidget {
       image: AssetEntityImageProvider(
         asset,
         isOriginal: false,
-        thumbnailSize: const ThumbnailSize.square(250),
+        thumbnailSize: const ThumbnailSize.square(400),
         thumbnailFormat: ThumbnailFormat.jpeg,
       ),
       fit: BoxFit.cover,
@@ -1178,8 +1284,11 @@ class AudioRecorderView extends StatefulWidget {
   State<AudioRecorderView> createState() => AudioRecorderViewState();
 }
 
-class AudioRecorderViewState extends State<AudioRecorderView>
-    with TickerProviderStateMixin {
+class AudioRecorderViewState extends State<AudioRecorderView> {
+  static const int _liveBarCount = 32;
+  static const int _playbackBarCount = 44;
+  static const Color _appleRecordRed = Color(0xFFFF3B30);
+
   final AudioRecorder _audioRecorder = AudioRecorder();
   final AudioPlayer _audioPlayer = AudioPlayer();
   bool _isRecording = false;
@@ -1187,88 +1296,101 @@ class AudioRecorderViewState extends State<AudioRecorderView>
   bool _isStopped = false;
   bool _isPlayingPreview = false;
   String? _recordingPath;
-  Duration _recordingDuration = Duration.zero;
-  Duration _playbackPosition = Duration.zero; // New variable to track playback time
+  final ValueNotifier<Duration> _recordingDurationNotifier =
+      ValueNotifier<Duration>(Duration.zero);
+  final ValueNotifier<Duration> _playbackPositionNotifier =
+      ValueNotifier<Duration>(Duration.zero);
   Timer? _timer;
+  Timer? _amplitudeTimer;
   StreamSubscription? _playerStateSubscription;
-  StreamSubscription? _positionSubscription; // New subscription for audio player position
-  late final AnimationController _animationController;
+  StreamSubscription? _positionSubscription;
+  StreamSubscription? _durationSubscription;
+  final ValueNotifier<List<double>> _liveEqualizerNotifier =
+      ValueNotifier<List<double>>(List<double>.filled(_liveBarCount, 0.06));
+  final List<double> _recordedAmplitudes = [];
+  List<double> _playbackSpectrumBars = List<double>.filled(_playbackBarCount, 0.08);
 
-  bool get hasUnsavedRecording => _isRecording || _isPaused || (_isStopped && _recordingPath != null);
+  bool get hasUnsavedRecording =>
+      _isRecording || _isPaused || (_isStopped && _recordingPath != null);
 
   @override
   void initState() {
     super.initState();
     _playerStateSubscription =
         _audioPlayer.onPlayerStateChanged.listen((state) {
-          if (mounted && state == PlayerState.completed) {
-            setState(() {
-              _isPlayingPreview = false;
-              _playbackPosition = Duration.zero; // Reset to 0 when playback ends
-            });
+          if (mounted) {
+            if (state == PlayerState.completed) {
+              _playbackPositionNotifier.value = Duration.zero;
+              setState(() {
+                _isPlayingPreview = false;
+              });
+            } else {
+              setState(() {
+                _isPlayingPreview = state == PlayerState.playing;
+              });
+            }
           }
         });
 
     _positionSubscription = _audioPlayer.onPositionChanged.listen((position) {
       if (mounted) {
-        setState(() {
-          _playbackPosition = position;
-        });
+        _playbackPositionNotifier.value = position;
       }
     });
 
-    _animationController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1500),
-    );
+    _durationSubscription = _audioPlayer.onDurationChanged.listen((duration) {
+      if (mounted && duration > Duration.zero) {
+        _recordingDurationNotifier.value = duration;
+      }
+    });
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _amplitudeTimer?.cancel();
     _audioRecorder.dispose();
     _audioPlayer.dispose();
     _playerStateSubscription?.cancel();
     _positionSubscription?.cancel();
-    _animationController.dispose();
+    _durationSubscription?.cancel();
+    _recordingDurationNotifier.dispose();
+    _playbackPositionNotifier.dispose();
+    _liveEqualizerNotifier.dispose();
     super.dispose();
   }
 
   String _formatDuration(Duration duration) {
-    String twoDigits(int n) => n.toString().padLeft(2, '0');
-    final minutes = twoDigits(duration.inMinutes.remainder(60));
-    final seconds = twoDigits(duration.inSeconds.remainder(60));
+    final totalSeconds = duration.inSeconds.clamp(0, 359999);
+    final minutes = totalSeconds ~/ 60;
+    final seconds = (totalSeconds % 60).toString().padLeft(2, '0');
     return '$minutes:$seconds';
   }
 
-  Future<void> _toggleRecording() async {
-    if (_isRecording && !_isPaused) {
-      await _pauseRecording();
-    } else if (_isRecording && _isPaused) {
-      await _resumeRecording();
-    } else {
-      await _startRecording();
-    }
-  }
-
-  Future<void> _handleRecordPressStart() async {
-    if (_isRecording && _isPaused) {
-      await _resumeRecording();
-    } else if (!_isRecording) {
-      await _startRecording();
-    }
-  }
-
-  Future<void> _handleRecordPressEnd() async {
-    if (_isRecording && !_isPaused) {
-      await _pauseRecording();
-    }
+  void _startAmplitudeSampling() {
+    _amplitudeTimer?.cancel();
+    _amplitudeTimer =
+        Timer.periodic(const Duration(milliseconds: 65), (_) async {
+      if (!mounted || !_isRecording || _isPaused) return;
+      try {
+        final amp = await _audioRecorder.getAmplitude();
+        final level = AudioSpectrumWaveform.normalizeDb(amp.current);
+        if (!mounted || !_isRecording || _isPaused) return;
+        _recordedAmplitudes.add(level);
+        final prev = _liveEqualizerNotifier.value;
+        _liveEqualizerNotifier.value = [
+          ...prev.sublist(1),
+          level.clamp(0.06, 1.0),
+        ];
+      } catch (_) {
+        // Ignore transient recorder amplitude read errors during state switches.
+      }
+    });
   }
 
   Future<void> _startRecording() async {
     final hasPermission = await _audioRecorder.hasPermission();
     if (!hasPermission) {
-      // Handle permission denial
       return;
     }
 
@@ -1277,105 +1399,139 @@ class AudioRecorderViewState extends State<AudioRecorderView>
     if (!await mediaDir.exists()) {
       await mediaDir.create(recursive: true);
     }
-    final path = '${mediaDir.path}/OpenJot_recording_${DateTime.now().millisecondsSinceEpoch}.m4a';
+    final path =
+        '${mediaDir.path}/OpenJot_recording_${DateTime.now().millisecondsSinceEpoch}.m4a';
 
     await _audioRecorder.start(const RecordConfig(), path: path);
+    _recordingDurationNotifier.value = Duration.zero;
+    _playbackPositionNotifier.value = Duration.zero;
+    _recordedAmplitudes.clear();
+    _liveEqualizerNotifier.value = List<double>.filled(_liveBarCount, 0.06);
     setState(() {
       _isRecording = true;
       _isPaused = false;
       _isStopped = false;
-      _recordingDuration = Duration.zero;
-      _playbackPosition = Duration.zero;
+      _recordingPath = path;
+      _playbackSpectrumBars = List<double>.filled(_playbackBarCount, 0.08);
     });
-    unawaited(_animationController.repeat());
     _startTimer();
+    _startAmplitudeSampling();
   }
 
   Future<void> _pauseRecording() async {
     _timer?.cancel();
+    _amplitudeTimer?.cancel();
     await _audioRecorder.pause();
-    setState(() {
-      _isPaused = true;
-    });
-    _animationController.stop();
+    if (mounted) {
+      setState(() {
+        _isPaused = true;
+      });
+    }
   }
 
   Future<void> _resumeRecording() async {
     await _audioRecorder.resume();
-    setState(() {
-      _isPaused = false;
-    });
-    unawaited(_animationController.repeat());
+    if (mounted) {
+      setState(() {
+        _isPaused = false;
+      });
+    }
     _startTimer();
+    _startAmplitudeSampling();
   }
 
   Future<void> _stopRecording() async {
     _timer?.cancel();
-    _animationController.reset();
+    _amplitudeTimer?.cancel();
     final path = await _audioRecorder.stop();
+    final downsampled = AudioSpectrumWaveform.downsampleLevels(
+      _recordedAmplitudes,
+      targetCount: _playbackBarCount,
+    );
+    if (path != null && Get.isRegistered<HiveService>()) {
+      AudioSpectrumWaveform.saveWaveform(
+        Get.find<HiveService>(),
+        path,
+        downsampled,
+      );
+    }
+    _playbackPositionNotifier.value = Duration.zero;
     setState(() {
       _isRecording = false;
       _isPaused = false;
       _isStopped = true;
       _recordingPath = path;
-      _playbackPosition = Duration.zero;
+      _playbackSpectrumBars = downsampled;
     });
   }
 
   void _startTimer() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (Timer t) {
-      setState(() {
-        _recordingDuration += const Duration(seconds: 1);
-      });
+      if (mounted) {
+        _recordingDurationNotifier.value += const Duration(seconds: 1);
+      }
     });
   }
 
-  void _togglePreview() {
+  Future<void> _togglePreview() async {
     if (_isPlayingPreview) {
-      unawaited(_audioPlayer.pause());
-      setState(() {
-        _isPlayingPreview = false;
-      });
+      await _audioPlayer.pause();
+      if (mounted) {
+        setState(() {
+          _isPlayingPreview = false;
+        });
+      }
     } else if (_recordingPath != null) {
-      unawaited(_audioPlayer.play(DeviceFileSource(_recordingPath!)));
-      setState(() {
-        _isPlayingPreview = true;
-      });
+      await _audioPlayer.play(DeviceFileSource(_recordingPath!));
+      final pos = _playbackPositionNotifier.value;
+      if (pos > Duration.zero && pos < _recordingDurationNotifier.value) {
+        await _audioPlayer.seek(pos);
+      }
+      if (mounted) {
+        setState(() {
+          _isPlayingPreview = true;
+        });
+      }
     }
+  }
+
+  void _seekToProgress(double progress) {
+    final dur = _recordingDurationNotifier.value;
+    if (dur <= Duration.zero) return;
+    final targetMs = (dur.inMilliseconds * progress).round();
+    final target = Duration(milliseconds: targetMs);
+    _playbackPositionNotifier.value = target;
+    unawaited(_audioPlayer.seek(target));
   }
 
   void _addRecording() {
     if (_recordingPath != null) {
-      widget.onRecordingComplete(_recordingPath!, _recordingDuration);
+      widget.onRecordingComplete(_recordingPath!, _recordingDurationNotifier.value);
       _resetStateForNewRecording();
     }
   }
 
   void discardRecording({bool showDialog = true}) {
     if (showDialog) {
-      unawaited(showCupertinoDialog<void>(
+      unawaited(showAppAlertDialog<void>(
         context: context,
-        builder: (BuildContext dialogContext) => CupertinoAlertDialog(
-          title: const Text(AppConstants.deleteRecordingTitle),
-          content: const Text(AppConstants.deleteRecordingMessage),
-          actions: <CupertinoDialogAction>[
-            CupertinoDialogAction(
-              child: const Text(AppConstants.cancel),
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-            ),
-            CupertinoDialogAction(
-              isDestructiveAction: true,
-              child: const Text(AppConstants.discard),
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                _performDiscard();
-              },
-            ),
-          ],
-        ),
+        title: AppConstants.deleteRecordingTitle.tr,
+        message: AppConstants.deleteRecordingMessage.tr,
+        actionsBuilder: (dialogContext) => [
+          AppAlertAction(
+            label: AppConstants.cancel.tr,
+            onPressed: () => Navigator.pop(dialogContext),
+          ),
+          AppAlertAction(
+            label: AppConstants.discard.tr,
+            isDestructive: true,
+            onPressed: () {
+              Navigator.pop(dialogContext);
+              _performDiscard();
+            },
+          ),
+        ],
       ));
     } else {
       _performDiscard();
@@ -1384,7 +1540,7 @@ class AudioRecorderViewState extends State<AudioRecorderView>
 
   void _performDiscard() {
     _timer?.cancel();
-    _animationController.reset();
+    _amplitudeTimer?.cancel();
     if (_isRecording) {
       unawaited(_audioRecorder.stop());
     }
@@ -1392,277 +1548,361 @@ class AudioRecorderViewState extends State<AudioRecorderView>
       unawaited(_audioPlayer.stop());
     }
     if (_recordingPath != null) {
-      final file = File(_recordingPath!);
-      if (file.existsSync()) {
-        file.delete();
+      if (Get.isRegistered<HiveService>()) {
+        AudioSpectrumWaveform.deleteWaveform(
+          Get.find<HiveService>(),
+          _recordingPath!,
+        );
       }
+      final file = File(_recordingPath!);
+      unawaited(
+        file.exists().then((exists) async {
+          if (exists) await file.delete();
+        }),
+      );
     }
     _resetStateForNewRecording();
   }
 
   void _resetStateForNewRecording() {
-    _animationController.reset();
+    _recordingDurationNotifier.value = Duration.zero;
+    _playbackPositionNotifier.value = Duration.zero;
+    _recordedAmplitudes.clear();
+    _liveEqualizerNotifier.value = List<double>.filled(_liveBarCount, 0.06);
     setState(() {
       _isRecording = false;
       _isPaused = false;
       _isStopped = false;
       _isPlayingPreview = false;
       _recordingPath = null;
-      _recordingDuration = Duration.zero;
-      _playbackPosition = Duration.zero;
+      _playbackSpectrumBars = List<double>.filled(_playbackBarCount, 0.08);
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
-    return ListView(
-      controller: widget.scrollController,
-      children: [
-        SizedBox(height: 16.h),
-        if (_isStopped)
-          Text(
-            AppConstants.listen,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.success,
-              fontFamily: AppConstants.font,
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.none,
-              fontSize: 16.sp,
-            ),
-          )
-        else if (_isRecording && !_isPaused)
-          Text(
-            AppConstants.recording,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: colors.error,
-              fontFamily: AppConstants.font,
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.none,
-              fontSize: 16.sp,
-            ),
-          )
-        else if (_isPaused)
-            Text(
-              AppConstants.paused,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: colors.grey1,
-                fontFamily: AppConstants.font,
-                fontWeight: FontWeight.w600,
-                decoration: TextDecoration.none,
-                fontSize: 16.sp,
-              ),
-            ),
 
-        if (_isStopped)
-          Text(
-            '${_formatDuration(_playbackPosition)} / ${_formatDuration(_recordingDuration)}',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: AppConstants.font,
-              fontSize: 40.sp, // Slightly smaller to accommodate dual durations
-              color: colors.grey10,
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.none,
-            ),
-          )
-        else
-          Text(
-            _formatDuration(_recordingDuration),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontFamily: AppConstants.font,
-              fontSize: 48.sp,
-              color: colors.grey10,
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.none,
+    return CustomScrollView(
+      controller: widget.scrollController,
+      slivers: [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 12.h),
+            child: Column(
+              children: [
+                if (_isStopped) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _buildHeaderCircleButton(
+                        backgroundColor: colors.grey4,
+                        icon: Icons.delete_outline_rounded,
+                        iconColor: _appleRecordRed,
+                        onPressed: () => discardRecording(showDialog: true),
+                      ),
+                      _buildHeaderCircleButton(
+                        backgroundColor: Theme.of(context).primaryColor,
+                        icon: Icons.check_rounded,
+                        iconColor: colors.grey8,
+                        onPressed: _addRecording,
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 12.h),
+                  Text(
+                    AppConstants.listen.tr,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colors.grey1,
+                      fontFamily: AppConstants.font,
+                      fontWeight: FontWeight.w500,
+                      decoration: TextDecoration.none,
+                      fontSize: 13.sp,
+                    ),
+                  ),
+                  SizedBox(height: 4.h),
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _playbackPositionNotifier,
+                    builder: (context, pos, _) => ValueListenableBuilder<Duration>(
+                      valueListenable: _recordingDurationNotifier,
+                      builder: (context, dur, _) => Text(
+                        '${_formatDuration(pos)} / ${_formatDuration(dur)}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: AppConstants.font,
+                          fontSize: 18.sp,
+                          color: colors.grey10,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [ui.FontFeature.tabularFigures()],
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                ] else if (_isRecording) ...[
+                  SizedBox(height: 16.h),
+                  Text(
+                    _isPaused
+                        ? AppConstants.paused.tr
+                        : AppConstants.recordingLabel.tr,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: _isPaused ? colors.grey1 : _appleRecordRed,
+                      fontFamily: AppConstants.font,
+                      fontWeight: FontWeight.w600,
+                      decoration: TextDecoration.none,
+                      fontSize: 14.sp,
+                    ),
+                  ),
+                  SizedBox(height: 4.h),
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _recordingDurationNotifier,
+                    builder: (context, dur, _) => Text(
+                      _formatDuration(dur),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 18.sp,
+                        color: colors.grey10,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [ui.FontFeature.tabularFigures()],
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                ] else ...[
+                  SizedBox(height: 16.h),
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _recordingDurationNotifier,
+                    builder: (context, dur, _) => Text(
+                      _formatDuration(dur),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: AppConstants.font,
+                        fontSize: 15.sp,
+                        color: colors.grey1,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: const [ui.FontFeature.tabularFigures()],
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ),
+                ],
+                Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8.w),
+                      child: _isStopped
+                          ? ValueListenableBuilder<Duration>(
+                              valueListenable: _playbackPositionNotifier,
+                              builder: (context, pos, _) =>
+                                  ValueListenableBuilder<Duration>(
+                                valueListenable: _recordingDurationNotifier,
+                                builder: (context, dur, _) {
+                                  final progress = dur.inMilliseconds > 0
+                                      ? (pos.inMilliseconds / dur.inMilliseconds)
+                                          .clamp(0.0, 1.0)
+                                      : 0.0;
+                                  return AudioSpectrumWaveform(
+                                    levels: _playbackSpectrumBars,
+                                    progress: progress,
+                                    activeColor: colors.grey10,
+                                    inactiveColor: colors.grey3,
+                                    playheadColor: _appleRecordRed,
+                                    height: 92.h,
+                                    onSeek: _seekToProgress,
+                                  );
+                                },
+                              ),
+                            )
+                          : _isRecording
+                              ? ValueListenableBuilder<List<double>>(
+                                  valueListenable: _liveEqualizerNotifier,
+                                  builder: (context, levels, _) =>
+                                      AudioSpectrumWaveform(
+                                    levels: levels,
+                                    activeColor: _isPaused
+                                        ? colors.grey1
+                                        : _appleRecordRed,
+                                    inactiveColor: colors.grey3,
+                                    height: 92.h,
+                                  ),
+                                )
+                              : Text(
+                                  AppConstants.startAudioRecording.tr,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontFamily: AppConstants.font,
+                                    fontSize: 16.sp,
+                                    color: colors.grey2,
+                                    fontWeight: FontWeight.w500,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                    ),
+                  ),
+                ),
+                if (_isStopped)
+                  _buildPreviewControls(colors)
+                else
+                  _buildRecordingControls(colors),
+              ],
             ),
           ),
-
-        if (!_isStopped) SizedBox(height: 32.h),
-        if (!_isStopped) _buildRecordingControls(colors),
-        if (_isStopped) SizedBox(height: 16.h),
-        if (_isStopped) _buildPreviewControls(colors),
+        ),
       ],
     );
   }
 
   Widget _buildRecordingControls(AppThemeColors colors) {
-    final bool isActivelyRecording = _isRecording && !_isPaused;
-
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Spacer(flex: 3),
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                // Wave animation
-                if (isActivelyRecording)
-                  AnimatedBuilder(
-                    animation: _animationController,
-                    builder: (context, child) {
-                      return Transform.scale(
-                        scale: 1 + _animationController.value * 1.2,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: colors.error.withOpacity(
-                                0.4 - (_animationController.value * 0.4)),
-                          ),
-                          child: SizedBox(
-                            width: 80.w,
-                            height: 80.w,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                // The button itself
-                GestureDetector(
-                  onTap: _toggleRecording,
-                  onLongPressStart: (_) => unawaited(_handleRecordPressStart()),
-                  onLongPressEnd: (_) => unawaited(_handleRecordPressEnd()),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isActivelyRecording
-                          ? colors.error.withOpacity(0.7)
-                          : colors.error,
-                    ),
-                    child: SizedBox(
-                      width: 80.w,
-                      height: 80.w,
-                      child: Icon(
-                        isActivelyRecording ? Icons.pause : Icons.mic,
-                        color: colors.grey10,
-                        size: 36.sp,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
+    if (!_isRecording) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: 12.h),
+        child: GestureDetector(
+          onTap: () => unawaited(_startRecording()),
+          child: Container(
+            width: 68.w,
+            height: 68.w,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: colors.grey3,
+                width: 2.5,
+              ),
             ),
-            Expanded(
-              flex: 3,
-              child: _isRecording
-                  ? Align(
-                alignment: Alignment.center,
-                child: TextButton(
-                  onPressed: _stopRecording,
-                  child: Text(
-                    AppConstants.stop,
-                    style: TextStyle(
-                      color: colors.grey10,
-                      fontSize: 18.sp,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: AppConstants.font,
-                    ),
-                  ),
-                ),
-              )
-                  : const SizedBox(),
+            padding: EdgeInsets.all(4.w),
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _appleRecordRed,
+              ),
             ),
-          ],
-        ),
-        SizedBox(height: 16.h),
-        Text(
-          _isPaused
-              ? AppConstants.tapOrHoldToResume
-              : (isActivelyRecording
-              ? AppConstants.tapOrReleaseToPause
-              : AppConstants.tapAndHold),
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: colors.grey1,
-            fontFamily: AppConstants.font,
-            fontWeight: FontWeight.w500,
-            decoration: TextDecoration.none,
-            fontSize: 14.sp,
           ),
         ),
-      ],
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12.h),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Padding(
+                padding: EdgeInsetsDirectional.only(end: 24.w),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: colors.grey4,
+                  ),
+                  child: SizedBox(
+                    width: 44.w,
+                    height: 44.w,
+                    child: IconButton(
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        _isPaused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        color: colors.grey10,
+                        size: 24.sp,
+                      ),
+                      onPressed: () {
+                        if (_isPaused) {
+                          unawaited(_resumeRecording());
+                        } else {
+                          unawaited(_pauseRecording());
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => unawaited(_stopRecording()),
+            child: Container(
+              width: 68.w,
+              height: 68.w,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: colors.grey3,
+                  width: 2.5,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Container(
+                width: 24.w,
+                height: 24.w,
+                decoration: BoxDecoration(
+                  color: _appleRecordRed,
+                  borderRadius: BorderRadius.circular(6.r),
+                ),
+              ),
+            ),
+          ),
+          const Expanded(child: SizedBox()),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderCircleButton({
+    required Color backgroundColor,
+    required IconData icon,
+    required Color iconColor,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      icon: Icon(
+        icon,
+        color: iconColor,
+        size: 28,
+      ),
+      onPressed: onPressed,
+      style: ButtonStyle(
+        backgroundColor: WidgetStateProperty.all(backgroundColor),
+      ),
     );
   }
 
   Widget _buildPreviewControls(AppThemeColors colors) {
-    return Column(
-      children: [
-        Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.grey3,
-              ),
-              child: SizedBox(
-                width: 80.w,
-                height: 80.w,
-                child: IconButton(
-                  icon: Icon(
-                    _isPlayingPreview
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    color: colors.grey10,
-                    size: 36.sp,
-                  ),
-                  onPressed: _togglePreview,
-                ),
-              ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: 12.h),
+      child: Center(
+        child: GestureDetector(
+          onTap: () => unawaited(_togglePreview()),
+          child: Container(
+            width: 64.w,
+            height: 64.w,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: colors.grey10,
             ),
-          ],
+            child: Icon(
+              _isPlayingPreview
+                  ? Icons.pause_rounded
+                  : Icons.play_arrow_rounded,
+              color: colors.grey8,
+              size: 32.sp,
+            ),
+          ),
         ),
-        SizedBox(height: 24.h),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.error,
-              ),
-              child: SizedBox(
-                width: 44.w,
-                height: 44.w,
-                child: IconButton(
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    color: colors.grey10,
-                    size: 24.sp,
-                  ),
-                  onPressed: () => discardRecording(showDialog: true),
-                ),
-              ),
-            ),
-            SizedBox(width: 8.w),
-            CustomButton(
-              onPressed: _addRecording,
-              borderRadius: 56,
-              text: AppConstants.add,
-              icon: Icons.add,
-              iconSize: 24,
-              color: Theme.of(context).primaryColor,
-              textColor: colors.grey8,
-              textPadding: EdgeInsets.symmetric(
-                horizontal: 16.w,
-                vertical: 8.h,
-              ),
-            ),
-          ],
-        )
-      ],
+      ),
     );
   }
 }
 
-class _MoodSelectorView extends StatefulWidget {
-  const _MoodSelectorView({
+class MoodSelectorView extends StatefulWidget {
+  const MoodSelectorView({
+    super.key,
     required this.scrollController,
     this.onMoodChanged,
     this.initialMoodIndex,
@@ -1675,120 +1915,188 @@ class _MoodSelectorView extends StatefulWidget {
   final bool isPitchBlack;
 
   @override
-  State<_MoodSelectorView> createState() => _MoodSelectorViewState();
+  State<MoodSelectorView> createState() => MoodSelectorViewState();
 }
 
-class _MoodSelectorViewState extends State<_MoodSelectorView>
-    with TickerProviderStateMixin {
-  late int _currentMoodIndex;
-  late double _lastSliderValue;
-
-  // Track total turns for smooth continuous rotation
-  double _targetTurns = 0.0;
+class MoodSelectorViewState extends State<MoodSelectorView>
+    with SingleTickerProviderStateMixin {
+  late int _committedMoodIndex;
+  late int _previewMoodIndex;
+  late double _washStart;
+  late double _washEnd;
+  late final AnimationController _washController;
 
   static const List<Map<String, String>> _moods = AppConstants.moods;
 
   @override
   void initState() {
     super.initState();
-    _currentMoodIndex = widget.initialMoodIndex ?? 3;
-    _lastSliderValue = _currentMoodIndex.toDouble();
-    _targetTurns = _currentMoodIndex.toDouble();
+    _committedMoodIndex =
+        (widget.initialMoodIndex ?? 3).clamp(0, _moods.length - 1);
+    _previewMoodIndex = _committedMoodIndex;
+    final initial = _committedMoodIndex.toDouble();
+    _washStart = initial;
+    _washEnd = initial;
+    _washController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
+    if (widget.initialMoodIndex == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onMoodChanged?.call(3);
+        }
+      });
+    }
   }
 
+  @override
+  void didUpdateWidget(covariant MoodSelectorView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final incoming = widget.initialMoodIndex;
+    if (incoming != oldWidget.initialMoodIndex &&
+        incoming != null &&
+        incoming != _committedMoodIndex) {
+      final clamped = incoming.clamp(0, _moods.length - 1);
+      _committedMoodIndex = clamped;
+      _updatePreviewMood(clamped);
+    }
+  }
 
-  void _updateRotation(int newIndex) {
-    // Ensuring an integer number of turns ensures the logo is perfectly upright at each stop.
-    _targetTurns = newIndex.toDouble();
+  double get _currentWashValue {
+    final t = Curves.easeOutCubic.transform(_washController.value);
+    return _washStart + (_washEnd - _washStart) * t;
+  }
+
+  void _animateWashTo(int targetIndex) {
+    _washStart = _currentWashValue;
+    _washEnd = targetIndex.toDouble();
+    unawaited(_washController.forward(from: 0.0));
+  }
+
+  void _updatePreviewMood(int index) {
+    final clamped = index.clamp(0, _moods.length - 1);
+    if (clamped == _previewMoodIndex) return;
+    setState(() {
+      _previewMoodIndex = clamped;
+      _animateWashTo(clamped);
+    });
+  }
+
+  void _commitMood(int index) {
+    final clamped = index.clamp(0, _moods.length - 1);
+    final commitChanged = clamped != _committedMoodIndex;
+    final previewChanged = clamped != _previewMoodIndex;
+    if (commitChanged) {
+      _committedMoodIndex = clamped;
+      widget.onMoodChanged?.call(clamped);
+    }
+    if (previewChanged) {
+      setState(() {
+        _previewMoodIndex = clamped;
+        _animateWashTo(clamped);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _washController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final moodIndex = _previewMoodIndex.clamp(0, _moods.length - 1);
+    final selectedMood = _moods[moodIndex];
 
-    // We use a double mood index for continuous color transitions
-    final double displayIndex = _lastSliderValue.clamp(0.0, 6.0);
+    final bloubEmote = AnimatedBloubMood(
+      moodProgress: moodIndex.toDouble(),
+      size: 180.w,
+    );
+
+    return AnimatedBuilder(
+      animation: _washController,
+      child: bloubEmote,
+      builder: (context, cachedEmote) {
+        final double displayIndex = _currentWashValue.clamp(0.0, 6.0);
     final int floorIndex = displayIndex.floor();
     final int ceilIndex = displayIndex.ceil();
     final double t = displayIndex - floorIndex;
 
-    final moodIndex = _currentMoodIndex.clamp(0, _moods.length - 1);
-    final selectedMood = _moods[moodIndex];
+    final floorPalette = MoodHelper.getMoodThemeColors(floorIndex, colors, isDark);
+    final ceilPalette = floorIndex == ceilIndex
+        ? floorPalette
+        : MoodHelper.getMoodThemeColors(ceilIndex, colors, isDark);
 
-    // Refined color lists for better harmony
-    final backgroundColors = [
-      colors.aPurple[2],
-      colors.aPink[2],
-      colors.aBlue[2],
-      colors.aTeal[2],
-      colors.aMint[2],
-      colors.aGreen[2],
-      colors.aYellow[2],
-    ];
+    // Interpolate [accent, normal, bg] only for the active pair around displayIndex.
+    final Color currentAccent = t == 0
+        ? floorPalette[0]
+        : Color.lerp(floorPalette[0], ceilPalette[0], t)!;
+    final Color currentNormal = t == 0
+        ? floorPalette[1]
+        : Color.lerp(floorPalette[1], ceilPalette[1], t)!;
+    final Color currentBg = t == 0
+        ? floorPalette[2]
+        : Color.lerp(floorPalette[2], ceilPalette[2], t)!;
 
-    final normalColors = [
-      colors.aPurple[1],
-      colors.aPink[1],
-      colors.aBlue[1],
-      colors.aTeal[1],
-      colors.aMint[1],
-      colors.aGreen[1],
-      colors.aYellow[1],
-    ];
+    final Color inactiveColor = widget.isPitchBlack
+        ? (isDark
+            ? Colors.white.withValues(alpha: 0.11)
+            : Colors.black.withValues(alpha: 0.06))
+        : (isDark
+            ? currentAccent.withValues(alpha: 0.18)
+            : Color.lerp(
+                Colors.black.withValues(alpha: 0.06),
+                currentAccent.withValues(alpha: 0.16),
+                0.55,
+              )!);
+    final Color inactiveDotColor = widget.isPitchBlack
+        ? (isDark
+            ? Colors.white.withValues(alpha: 0.34)
+            : Colors.black.withValues(alpha: 0.28))
+        : (isDark
+            ? currentAccent.withValues(alpha: 0.45)
+            : Color.lerp(
+                Colors.black.withValues(alpha: 0.28),
+                currentAccent.withValues(alpha: 0.55),
+                0.45,
+              )!);
 
-    final accentColors = [
-      colors.aPurple[0],
-      colors.aPink[0],
-      colors.aBlue[0],
-      colors.aTeal[0],
-      colors.aMint[0],
-      colors.aGreen[0],
-      colors.aYellow[0],
-    ];
-
-    // Helper to lerp between two indices in the color lists
-    Color lerpMoodColor(List<Color> colorList, int i1, int i2, double t) {
-      return Color.lerp(colorList[i1], colorList[i2], t)!;
-    }
-
-    // Calculate interpolated colors for fluid background "wash"
-    final Color currentAccent = lerpMoodColor(accentColors, floorIndex, ceilIndex, t);
-    final Color currentNormal = lerpMoodColor(normalColors, floorIndex, ceilIndex, t);
-    final Color currentBg = lerpMoodColor(backgroundColors, floorIndex, ceilIndex, t);
-
-    // Refined Gradient calculation
-    final Color outerColor = isDark
+    final outerColor = isDark
         ? Color.lerp(currentNormal, currentBg, 0.4)!
         : Color.lerp(currentBg, currentNormal, 0.08)!;
-
-    final Color brightTarget = Color.lerp(currentAccent, Colors.white, 0.5)!;
-    final Color centerColor = isDark
+    final brightTarget =
+        Color.lerp(currentAccent, const Color(0xFFFFFFFF), 0.5)!;
+    final centerColor = isDark
         ? Color.lerp(outerColor, brightTarget, 0.65)!
-        : Color.lerp(outerColor, Colors.white, 0.9)!;
-
-    final Color inactiveColor = isDark
-        ? currentAccent.withOpacity(0.1)
-        : currentAccent.withOpacity(0.12);
+        : Color.lerp(outerColor, const Color(0xFFFFFFFF), 0.9)!;
+    final pitchBaseBg = isDark ? Colors.black : Colors.white;
 
     final decoration = widget.isPitchBlack
-        ? BoxDecoration(color: isDark ? Colors.black : Colors.white)
-        : BoxDecoration(
+        ? BoxDecoration(
+            color: pitchBaseBg,
             gradient: RadialGradient(
+              center: const Alignment(0.0, -0.30),
+              radius: 1.05,
               colors: [
-                centerColor,
-                Color.lerp(centerColor, outerColor, 0.4)!,
-                outerColor,
+                centerColor.withValues(alpha: isDark ? 0.58 : 0.72),
+                outerColor.withValues(alpha: isDark ? 0.42 : 0.36),
+                pitchBaseBg.withValues(alpha: 0.0),
               ],
-              stops: const [0.0, 0.4, 1.0],
-              radius: 1.3,
-              center: const Alignment(0, -0.15),
+              stops: const [0.0, 0.50, 0.96],
             ),
+          )
+        : MoodHelper.buildMoodWashDecoration(
+            currentAccent,
+            currentNormal,
+            currentBg,
+            isDark: isDark,
           );
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 600),
-      curve: Curves.easeOutCubic,
+    return DecoratedBox(
       decoration: decoration,
       child: Stack(
         children: [
@@ -1798,144 +2106,137 @@ class _MoodSelectorViewState extends State<_MoodSelectorView>
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 32.h),
+                  padding: EdgeInsets.fromLTRB(24.w, 68.h, 24.w, 12.h),
                   child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Center(
-                        child: SizedBox(
-                          height: 32.h,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 500),
-                            layoutBuilder: (currentChild, previousChildren) {
-                              return Stack(
+                      Text(
+                        AppConstants.howAreYouFeeling.tr,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: colors.grey10,
+                          fontSize: 21.sp,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: AppConstants.font,
+                          decoration: TextDecoration.none,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Center(
+                              child: Stack(
                                 alignment: Alignment.center,
                                 children: [
-                                  ...previousChildren,
-                                  if (currentChild != null) currentChild,
+                                  RepaintBoundary(
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: RadialGradient(
+                                          colors: [
+                                            currentAccent.withValues(
+                                              alpha: isDark ? 0.30 : 0.18,
+                                            ),
+                                            currentAccent.withValues(alpha: 0.0),
+                                          ],
+                                          stops: const [0.15, 1.0],
+                                        ),
+                                      ),
+                                      child: SizedBox(
+                                        width: 240.w,
+                                        height: 240.w,
+                                      ),
+                                    ),
+                                  ),
+                                  cachedEmote!,
                                 ],
-                              );
-                            },
-                            transitionBuilder: (child, animation) {
-                              return FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0, 0.2),
-                                    end: Offset.zero,
-                                  ).animate(CurvedAnimation(
-                                    parent: animation,
-                                    curve: Curves.easeOutCubic,
-                                  )),
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child: Text(
-                              selectedMood['label']!,
-                              key: ValueKey(selectedMood['label']),
-                              style: TextStyle(
-                                color: currentAccent,
-                                fontSize: 20.sp,
-                                fontWeight: FontWeight.w700,
-                                fontFamily: AppConstants.font,
-                                decoration: TextDecoration.none,
-                                letterSpacing: -0.5,
                               ),
                             ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(height: 24.h),
-                      Center(
-                        child: AnimatedRotation(
-                          turns: _targetTurns,
-                          duration: const Duration(milliseconds: 700),
-                          curve: Curves.easeOutBack,
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              // Lush Glow behind the icon
-                              Container(
-                                width: 150.w,
-                                height: 150.w,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: currentAccent.withOpacity(isDark ? 0.25 : 0.15),
-                                      blurRadius: 50,
-                                      spreadRadius: 15,
+                            SizedBox(height: 18.h),
+                            Center(
+                              child: SizedBox(
+                                height: 36.h,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 500),
+                                  layoutBuilder:
+                                      (currentChild, previousChildren) {
+                                    return Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        ...previousChildren,
+                                        if (currentChild != null) currentChild,
+                                      ],
+                                    );
+                                  },
+                                  transitionBuilder: (child, animation) {
+                                    return FadeTransition(
+                                      opacity: animation,
+                                      child: SlideTransition(
+                                        position: Tween<Offset>(
+                                          begin: const Offset(0, 0.2),
+                                          end: Offset.zero,
+                                        ).animate(CurvedAnimation(
+                                          parent: animation,
+                                          curve: Curves.easeOutCubic,
+                                        )),
+                                        child: child,
+                                      ),
+                                    );
+                                  },
+                                  child: Text(
+                                    selectedMood['label']!.tr,
+                                    key: ValueKey(selectedMood['label']),
+                                    style: TextStyle(
+                                      color: currentAccent,
+                                      fontSize: 22.sp,
+                                      fontWeight: FontWeight.w700,
+                                      fontFamily: AppConstants.font,
+                                      decoration: TextDecoration.none,
+                                      letterSpacing: -0.4,
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                              RepaintBoundary(
-                                child: IndexedStack(
-                                  index: moodIndex,
-                                  alignment: Alignment.center,
-                                  children: _moods.asMap().entries.map((entry) {
-                                    final idx = entry.key;
-                                    final mood = entry.value;
-
-                                    return Obx(() {
-                                      final HomeController controller = Get.find();
-                                      final rasterizedImage = controller.moodImagesLarge[idx];
-
-                                      if (rasterizedImage != null) {
-                                        return RawImage(
-                                          image: rasterizedImage,
-                                          width: 160.w,
-                                          height: 160.h,
-                                          filterQuality: ui.FilterQuality.high,
-                                        );
-                                      }
-
-                                      return SvgPicture.asset(
-                                        mood['svg']!,
-                                        width: 160.w,
-                                        height: 160.h,
-                                      );
-                                    });
-                                  }).toList(),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
-                      SizedBox(height: 20.h),
-                      SizedBox(
-                        height: 72.h,
+                      Padding(
+                        padding: EdgeInsets.only(bottom: 6.h),
                         child: CustomSliderWithTooltip(
                           min: 0,
                           max: 6,
-                          initialValue: _lastSliderValue,
+                          divisions: 6,
+                          initialValue: _committedMoodIndex.toDouble(),
+                          markLastSelected: true,
+                          commitOnStop: true,
                           showValueTooltip: false,
-                          minLabel: AppConstants.veryUnpleasant,
-                          maxLabel: AppConstants.veryPleasant,
+                          minLabel: AppConstants.veryUnpleasant.tr,
+                          maxLabel: AppConstants.veryPleasant.tr,
                           labelTextStyle: TextStyle(
-                            color: currentAccent.withOpacity(isDark ? 0.6 : 0.7),
-                            fontSize: 11.sp,
-                            fontWeight: FontWeight.w700,
+                            color: currentAccent.withValues(
+                                alpha: isDark ? 0.72 : 0.78),
+                            fontSize: 12.sp,
+                            fontWeight: FontWeight.w600,
                             fontFamily: AppConstants.font,
+                            decoration: TextDecoration.none,
+                            letterSpacing: 0.3,
                           ),
                           activeColor: currentAccent,
-                          unfocusedActiveColor: currentAccent.withOpacity(0.8),
+                          unfocusedActiveColor: currentAccent,
                           inactiveColor: inactiveColor,
-                          dividerColor: isDark ? Colors.white : currentAccent.withOpacity(0.8),
-                          focusedTrackHeight: 22.h,
-                          unfocusedTrackHeight: 18.h,
+                          inactiveDotColor: inactiveDotColor,
+                          focusedTrackHeight: 54.h,
+                          unfocusedTrackHeight: 50.h,
+                          onPreviewChanged: (value) {
+                            _updatePreviewMood(value.round());
+                          },
                           onChanged: (value) {
-                            setState(() {
-                              _lastSliderValue = value;
-                              final newIndex = value.round();
-                              if (newIndex != _currentMoodIndex) {
-                                widget.onMoodChanged?.call(newIndex);
-                                _updateRotation(newIndex);
-                                _currentMoodIndex = newIndex;
-                              }
-                            });
+                            _commitMood(value.round());
+                          },
+                          onChangeEnd: (value) {
+                            _commitMood(value.round());
                           },
                         ),
                       ),
@@ -1947,7 +2248,7 @@ class _MoodSelectorViewState extends State<_MoodSelectorView>
           ),
           if (widget.initialMoodIndex != null)
             Positioned(
-              top: 16.h,
+              top: 8.h,
               right: 16.w,
               child: TextButton(
                 onPressed: () {
@@ -1961,7 +2262,7 @@ class _MoodSelectorViewState extends State<_MoodSelectorView>
                   padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
                 ),
                 child: Text(
-                  AppConstants.clear,
+                  AppConstants.clear.tr,
                   style: TextStyle(
                     fontSize: 16.sp,
                     fontWeight: FontWeight.w700,
@@ -1973,57 +2274,7 @@ class _MoodSelectorViewState extends State<_MoodSelectorView>
         ],
       ),
     );
-  }
-}
-
-// NEW WIDGET: A reusable animation widget for grid items.
-class AnimatedGridItem extends StatefulWidget {
-  const AnimatedGridItem({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  State<AnimatedGridItem> createState() => _AnimatedGridItemState();
-}
-
-class _AnimatedGridItemState extends State<AnimatedGridItem>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _fadeAnimation;
-  late final Animation<double> _scaleAnimation;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
-
-    _fadeAnimation = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-    );
-    _scaleAnimation = Tween<double>(begin: 0.8, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOut),
-    );
-
-    unawaited(_controller.forward());
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: _fadeAnimation,
-      child: ScaleTransition(
-        scale: _scaleAnimation,
-        child: widget.child,
-      ),
+      },
     );
   }
 }

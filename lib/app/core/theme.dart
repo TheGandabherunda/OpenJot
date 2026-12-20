@@ -52,6 +52,8 @@ class AppTheme {
     Color? primaryColorOverride,
     Color? secondaryColorOverride,
     Color? tertiaryColorOverride,
+    bool isPitchBlack = false,
+    bool usePurpleTint = true,
   }) {
     // Use the main shade (index 0) for primary, secondary, tertiary colors in ThemeData
     final Color defaultPrimary = getNamedColors(Brightness.light)['Indigo']!;
@@ -66,10 +68,34 @@ class AppTheme {
     final Color onSecondary = _getContrastingTextColor(secondary);
     final Color onTertiary = _getContrastingTextColor(tertiary);
 
+    final Color g1 =
+        usePurpleTint ? AppColors.lightPurpleGrey1 : AppColors.lightGrey1;
+    final Color g2 =
+        usePurpleTint ? AppColors.lightPurpleGrey2 : AppColors.lightGrey2;
+    final Color g3 =
+        usePurpleTint ? AppColors.lightPurpleGrey3 : AppColors.lightGrey3;
+    final Color g4 =
+        usePurpleTint ? AppColors.lightPurpleGrey4 : AppColors.lightGrey4;
+    final Color g5 =
+        usePurpleTint ? AppColors.lightPurpleGrey5 : AppColors.lightGrey5;
+    final Color g6 =
+        usePurpleTint ? AppColors.lightPurpleGrey6 : AppColors.lightGrey6;
+    final Color g7 = isPitchBlack
+        ? AppColors.lightGrey7
+        : (usePurpleTint ? AppColors.lightPurpleGrey7 : AppColors.lightGrey7);
+    final Color g8 =
+        usePurpleTint ? AppColors.lightPurpleGrey8 : AppColors.lightGrey8;
+    final Color g9 = isPitchBlack
+        ? AppColors.lightGrey9
+        : (usePurpleTint ? AppColors.lightPurpleGrey9 : AppColors.lightGrey9);
+    final Color g10 = isPitchBlack
+        ? AppColors.lightGrey10
+        : (usePurpleTint ? AppColors.lightPurpleGrey10 : AppColors.lightGrey10);
+
     // Define the default text theme with OpenRunde font
     final TextTheme baseTextTheme = const TextTheme().apply(
-      bodyColor: AppColors.lightGrey10,
-      displayColor: AppColors.lightGrey10,
+      bodyColor: g10,
+      displayColor: g10,
       fontFamily: 'OpenRunde', // Apply OpenRunde as the default font
     );
 
@@ -77,7 +103,7 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       primaryColor: primary,
-      scaffoldBackgroundColor: AppColors.lightGrey7,
+      scaffoldBackgroundColor: g7,
       colorScheme: ColorScheme.light(
         primary: primary,
         onPrimary: onPrimary,
@@ -85,27 +111,36 @@ class AppTheme {
         onSecondary: onSecondary,
         tertiary: tertiary,
         onTertiary: onTertiary,
-        surface: AppColors.lightGrey7,
-        background: AppColors.lightGrey7,
+        surface: g7,
+        background: g7,
         error: AppColors.lightError,
         onError: _getContrastingTextColor(AppColors.lightError),
         surfaceTint: primary,
       ),
       textTheme: baseTextTheme,
       // Use the baseTextTheme with OpenRunde
-      iconTheme: const IconThemeData(color: AppColors.lightGrey10),
+      iconTheme: IconThemeData(color: g10),
       appBarTheme: AppBarTheme(
         color: primary,
         foregroundColor: onPrimary,
         elevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.light,
+        systemOverlayStyle: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: Brightness.dark,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemStatusBarContrastEnforced: false,
+          systemNavigationBarContrastEnforced: false,
+        ),
         titleTextStyle: baseTextTheme.titleLarge?.copyWith(
           color: onPrimary,
         ), // Apply font to app bar title
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.lightGrey6,
+        fillColor: g6,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
@@ -131,7 +166,7 @@ class AppTheme {
           horizontal: 16,
         ),
         hintStyle: baseTextTheme.bodyMedium?.copyWith(
-          color: AppColors.lightGrey1,
+          color: g1,
         ),
         // Apply font to hint text
         labelStyle: baseTextTheme.bodyMedium?.copyWith(
@@ -159,7 +194,7 @@ class AppTheme {
       // Card Theme - Changed to CardThemeData
       cardTheme: CardThemeData(
         // Changed from CardTheme to CardThemeData
-        color: AppColors.lightGrey7,
+        color: g7,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
@@ -171,16 +206,16 @@ class AppTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[
         AppThemeColors(
-          grey1: AppColors.lightGrey1,
-          grey2: AppColors.lightGrey2,
-          grey3: AppColors.lightGrey3,
-          grey4: AppColors.lightGrey4,
-          grey5: AppColors.lightGrey5,
-          grey6: AppColors.lightGrey6,
-          grey7: AppColors.lightGrey7,
-          grey8: AppColors.lightGrey8,
-          grey9: AppColors.lightGrey9,
-          grey10: AppColors.lightGrey10,
+          grey1: g1,
+          grey2: g2,
+          grey3: g3,
+          grey4: g4,
+          grey5: g5,
+          grey6: g6,
+          grey7: g7,
+          grey8: g8,
+          grey9: g9,
+          grey10: g10,
           primary: primary,
           onPrimary: onPrimary,
           secondary: secondary,
@@ -213,6 +248,8 @@ class AppTheme {
     Color? primaryColorOverride,
     Color? secondaryColorOverride,
     Color? tertiaryColorOverride,
+    bool isPitchBlack = false,
+    bool usePurpleTint = true,
   }) {
     // Use the main shade (index 0) for primary, secondary, tertiary colors in ThemeData
     final Color defaultPrimary = getNamedColors(Brightness.dark)['Indigo']!;
@@ -227,10 +264,67 @@ class AppTheme {
     final Color onSecondary = _getContrastingTextColor(secondary);
     final Color onTertiary = _getContrastingTextColor(tertiary);
 
+    final Color g1;
+    final Color g2;
+    final Color g3;
+    final Color g4;
+    final Color g5;
+    final Color g6;
+    final Color g7;
+    final Color g8;
+    final Color g9;
+    final Color g10;
+
+    if (isPitchBlack && !usePurpleTint) {
+      g1 = AppColors.darkNeutralGrey1;
+      g2 = AppColors.darkNeutralGrey2;
+      g3 = AppColors.darkNeutralGrey3;
+      g4 = AppColors.darkNeutralGrey4;
+      g5 = AppColors.darkNeutralGrey5;
+      g6 = AppColors.darkNeutralGrey6;
+      g7 = AppColors.darkNeutralGrey7;
+      g8 = AppColors.darkNeutralGrey8;
+      g9 = AppColors.darkNeutralGrey9;
+      g10 = AppColors.darkNeutralGrey10;
+    } else if (isPitchBlack && usePurpleTint) {
+      g1 = AppColors.darkGrey1;
+      g2 = AppColors.darkGrey2;
+      g3 = AppColors.darkGrey3;
+      g4 = AppColors.darkGrey4;
+      g5 = AppColors.darkPitchPurpleElevated;
+      g6 = AppColors.darkPitchPurpleSurface;
+      g7 = const Color(0xFF000000);
+      g8 = const Color(0xFF000000);
+      g9 = AppColors.darkPitchPurpleSurface;
+      g10 = AppColors.darkGrey10;
+    } else if (!usePurpleTint) {
+      g1 = AppColors.darkNeutralGrey1;
+      g2 = AppColors.darkNeutralGrey2;
+      g3 = AppColors.darkNeutralGrey3;
+      g4 = AppColors.darkNeutralGrey4;
+      g5 = AppColors.darkNormalNeutralGrey5;
+      g6 = AppColors.darkNormalNeutralGrey6;
+      g7 = AppColors.darkNormalNeutralGrey7;
+      g8 = AppColors.darkNormalNeutralGrey7;
+      g9 = AppColors.darkNormalNeutralGrey6;
+      g10 = AppColors.darkNeutralGrey10;
+    } else {
+      g1 = AppColors.darkGrey1;
+      g2 = AppColors.darkGrey2;
+      g3 = AppColors.darkGrey3;
+      g4 = AppColors.darkGrey4;
+      g5 = AppColors.darkGrey5;
+      g6 = AppColors.darkGrey6;
+      g7 = AppColors.darkGrey7;
+      g8 = AppColors.darkGrey8;
+      g9 = AppColors.darkGrey9;
+      g10 = AppColors.darkGrey10;
+    }
+
     // Define the default text theme with OpenRunde font for dark theme
     final TextTheme baseTextTheme = const TextTheme().apply(
-      bodyColor: AppColors.darkGrey10,
-      displayColor: AppColors.darkGrey10,
+      bodyColor: g10,
+      displayColor: g10,
       fontFamily: 'OpenRunde', // Apply OpenRunde as the default font
     );
 
@@ -238,7 +332,7 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       primaryColor: primary,
-      scaffoldBackgroundColor: AppColors.darkGrey7,
+      scaffoldBackgroundColor: g7,
       colorScheme: ColorScheme.dark(
         primary: primary,
         onPrimary: onPrimary,
@@ -246,20 +340,29 @@ class AppTheme {
         onSecondary: onSecondary,
         tertiary: tertiary,
         onTertiary: onTertiary,
-        surface: AppColors.darkGrey7,
-        background: AppColors.darkGrey7,
+        surface: g7,
+        background: g7,
         error: AppColors.darkError,
         onError: _getContrastingTextColor(AppColors.darkError),
         surfaceTint: primary,
       ),
       textTheme: baseTextTheme,
       // Use the baseTextTheme with OpenRunde
-      iconTheme: const IconThemeData(color: AppColors.darkGrey10),
+      iconTheme: IconThemeData(color: g10),
       appBarTheme: AppBarTheme(
         color: primary,
         foregroundColor: onPrimary,
         elevation: 0,
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        systemOverlayStyle: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: Brightness.light,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemStatusBarContrastEnforced: false,
+          systemNavigationBarContrastEnforced: false,
+        ),
         // For status bar icons
         titleTextStyle: baseTextTheme.titleLarge?.copyWith(
           color: onPrimary,
@@ -267,7 +370,7 @@ class AppTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.darkGrey6,
+        fillColor: g6,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
@@ -293,7 +396,7 @@ class AppTheme {
           horizontal: 16,
         ),
         hintStyle: baseTextTheme.bodyMedium?.copyWith(
-          color: AppColors.darkGrey1,
+          color: g1,
         ),
         // Apply font to hint text
         labelStyle: baseTextTheme.bodyMedium?.copyWith(
@@ -321,7 +424,7 @@ class AppTheme {
       // Card Theme - Changed to CardThemeData
       cardTheme: CardThemeData(
         // Changed from CardTheme to CardThemeData
-        color: AppColors.darkGrey7,
+        color: g7,
         elevation: 2,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
@@ -333,16 +436,16 @@ class AppTheme {
       ),
       extensions: <ThemeExtension<dynamic>>[
         AppThemeColors(
-          grey1: AppColors.darkGrey1,
-          grey2: AppColors.darkGrey2,
-          grey3: AppColors.darkGrey3,
-          grey4: AppColors.darkGrey4,
-          grey5: AppColors.darkGrey5,
-          grey6: AppColors.darkGrey6,
-          grey7: AppColors.darkGrey7,
-          grey8: AppColors.darkGrey8,
-          grey9: AppColors.darkGrey9,
-          grey10: AppColors.darkGrey10,
+          grey1: g1,
+          grey2: g2,
+          grey3: g3,
+          grey4: g4,
+          grey5: g5,
+          grey6: g6,
+          grey7: g7,
+          grey8: g8,
+          grey9: g9,
+          grey10: g10,
           primary: primary,
           onPrimary: onPrimary,
           secondary: secondary,
@@ -375,72 +478,49 @@ class AppTheme {
     return Theme.of(context).extension<AppThemeColors>()!;
   }
 
+  static const List<List<Color>> _lightTagPalettes = <List<Color>>[
+    AppColors.aLIndigo,
+    AppColors.aLPurple,
+    AppColors.aLBlue,
+    AppColors.aLCyan,
+    AppColors.aLTeal,
+    AppColors.aLMint,
+    AppColors.aLGreen,
+    AppColors.aLRed,
+    AppColors.aLYellow,
+    AppColors.aLPink,
+    AppColors.aLOrange,
+  ];
+
+  static const List<List<Color>> _darkTagPalettes = <List<Color>>[
+    AppColors.aDIndigo,
+    AppColors.aDPurple,
+    AppColors.aDBlue,
+    AppColors.aDCyan,
+    AppColors.aDTeal,
+    AppColors.aDMint,
+    AppColors.aDGreen,
+    AppColors.aDRed,
+    AppColors.aDYellow,
+    AppColors.aDPink,
+    AppColors.aDOrange,
+  ];
+
+  static List<Color> _paletteForTag(String tag, Brightness brightness) {
+    final palettes =
+        brightness == Brightness.light ? _lightTagPalettes : _darkTagPalettes;
+    final int index = tag.toLowerCase().hashCode.abs() % palettes.length;
+    return palettes[index];
+  }
+
   /// Returns the base "normal" color for a tag.
   static Color getTagBaseColor(String tag, Brightness brightness) {
-    final Map<String, List<Color>> accentColors = brightness == Brightness.light
-        ? {
-            'Indigo': AppColors.aLIndigo,
-            'Purple': AppColors.aLPurple,
-            'Blue': AppColors.aLBlue,
-            'Cyan': AppColors.aLCyan,
-            'Teal': AppColors.aLTeal,
-            'Mint': AppColors.aLMint,
-            'Green': AppColors.aLGreen,
-            'Red': AppColors.aLRed,
-            'Yellow': AppColors.aLYellow,
-            'Pink': AppColors.aLPink,
-            'Orange': AppColors.aLOrange,
-          }
-        : {
-            'Indigo': AppColors.aDIndigo,
-            'Purple': AppColors.aDPurple,
-            'Blue': AppColors.aDBlue,
-            'Cyan': AppColors.aDCyan,
-            'Teal': AppColors.aDTeal,
-            'Mint': AppColors.aDMint,
-            'Green': AppColors.aDGreen,
-            'Red': AppColors.aDRed,
-            'Yellow': AppColors.aDYellow,
-            'Pink': AppColors.aDPink,
-            'Orange': AppColors.aDOrange,
-          };
-    final keys = accentColors.keys.toList();
-    final int index = tag.toLowerCase().hashCode.abs() % keys.length;
-    return accentColors[keys[index]]![1]; // Base/Normal color is index 1
+    return _paletteForTag(tag, brightness)[1]; // Base/Normal color is index 1
   }
 
   /// Returns the "light" variant color for a tag.
   static Color getTagLightColor(String tag, Brightness brightness) {
-    final Map<String, List<Color>> accentColors = brightness == Brightness.light
-        ? {
-            'Indigo': AppColors.aLIndigo,
-            'Purple': AppColors.aLPurple,
-            'Blue': AppColors.aLBlue,
-            'Cyan': AppColors.aLCyan,
-            'Teal': AppColors.aLTeal,
-            'Mint': AppColors.aLMint,
-            'Green': AppColors.aLGreen,
-            'Red': AppColors.aLRed,
-            'Yellow': AppColors.aLYellow,
-            'Pink': AppColors.aLPink,
-            'Orange': AppColors.aLOrange,
-          }
-        : {
-            'Indigo': AppColors.aDIndigo,
-            'Purple': AppColors.aDPurple,
-            'Blue': AppColors.aDBlue,
-            'Cyan': AppColors.aDCyan,
-            'Teal': AppColors.aDTeal,
-            'Mint': AppColors.aDMint,
-            'Green': AppColors.aDGreen,
-            'Red': AppColors.aDRed,
-            'Yellow': AppColors.aDYellow,
-            'Pink': AppColors.aDPink,
-            'Orange': AppColors.aDOrange,
-          };
-    final keys = accentColors.keys.toList();
-    final int index = tag.toLowerCase().hashCode.abs() % keys.length;
-    return accentColors[keys[index]]![2]; // Light color is index 2
+    return _paletteForTag(tag, brightness)[2]; // Light color is index 2
   }
 
   /// Returns a consistent color for a tag based on its name.

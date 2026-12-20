@@ -7,15 +7,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
-import 'package:intl/intl.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
 import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/models/journal_entry.dart';
+import 'package:open_jot/app/core/translations/app_translations.dart';
 import 'package:open_jot/app/modules/home/home_controller.dart';
 import 'package:open_jot/app/modules/read_journal/read_journal_bottom_sheet.dart';
+import '../../utils/bloub_mood.dart';
+import '../../utils/mood_helper.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets/journal_tile.dart';
+import '../../core/widgets/segmented_datetime_pill.dart';
 
 enum CalendarType { standard, media, mood }
 
@@ -98,11 +101,11 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
           elevation: 0,
           centerTitle: true,
           title: Text(
-            AppConstants.insights,
+            AppConstants.insights.tr,
             style: TextStyle(
               color: appThemeColors.grey10,
-              fontWeight: FontWeight.bold,
-              fontSize: 18.sp,
+              fontWeight: FontWeight.w600,
+              fontSize: 17.sp,
               fontFamily: AppConstants.font,
               letterSpacing: -0.2,
             ),
@@ -151,13 +154,43 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
     );
   }
 
+  Widget _buildNavButton({
+    required BuildContext context,
+    required AppThemeColors colors,
+    required bool isPrevious,
+    required VoidCallback onTap,
+  }) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+    final iconData = isPrevious
+        ? (isRtl ? Icons.chevron_right_rounded : Icons.chevron_left_rounded)
+        : (isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: 34.h,
+        height: 34.h,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: colors.grey5,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(
+          iconData,
+          color: colors.grey10,
+          size: 20.sp,
+        ),
+      ),
+    );
+  }
+
   Widget _buildStatsSection(BuildContext context, HomeController controller) {
     final appThemeColors = AppTheme.colorsOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          AppConstants.stats,
+          AppConstants.stats.tr,
           style: TextStyle(
             fontSize: 20.sp,
             fontWeight: FontWeight.bold,
@@ -180,7 +213,7 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
                   borderRadius: BorderRadius.circular(16.r),
                 ),
                 child: _buildStatItem(
-                  AppConstants.wordsWritten,
+                  AppConstants.wordsWritten.tr,
                   Obx(() => Text(controller.totalWordsWritten.toString())),
                   Icons.format_quote_rounded,
                   appThemeColors,
@@ -197,7 +230,7 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
                   borderRadius: BorderRadius.circular(16.r),
                 ),
                 child: _buildStatItem(
-                  AppConstants.daysJournaled,
+                  AppConstants.daysJournaled.tr,
                   Obx(() => Text(controller.daysJournaled.toString())),
                   Icons.calendar_today_rounded,
                   appThemeColors,
@@ -218,19 +251,11 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
     final totalEntries =
     monthlyData.values.fold(0, (sum, count) => sum + count);
 
-    final allTimeMaxEntries = () {
-      if (controller.journalEntries.isEmpty) return 1;
-      final Map<String, int> allMonthlyCounts = {};
-      for (final entry in controller.journalEntries) {
-        final key = '${entry.createdAt.year}-${entry.createdAt.month}';
-        allMonthlyCounts[key] = (allMonthlyCounts[key] ?? 0) + 1;
-      }
-      if (allMonthlyCounts.isEmpty) return 1;
-      return allMonthlyCounts.values.reduce(max);
-    }();
+    final allTimeMaxEntries =
+        controller.allTimeMaxMonthlyEntries > 0 ? controller.allTimeMaxMonthlyEntries : 1;
 
     return Container(
-      height: 150.h,
+      height: 162.h,
       width: double.infinity,
       padding: EdgeInsets.all(16.w),
       decoration: BoxDecoration(
@@ -239,52 +264,33 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
       ),
       child: Column(
         children: [
-          SizedBox(
-            height: 24.h,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                InkWell(
-                  onTap: () => _changeYear(-1),
-                  child: Icon(Icons.chevron_left,
-                      color: appThemeColors.grey2, size: 24.sp),
-                ),
-                RichText(
-                  text: TextSpan(
-                    style: TextStyle(
-                      fontFamily: AppConstants.font,
-                      color: appThemeColors.grey10,
-                      letterSpacing: -0.2,
-                    ),
-                    children: [
-                      TextSpan(
-                        text: DateFormat('yyyy').format(_selectedYearDate),
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16.sp,
-                        ),
-                      ),
-                      TextSpan(
-                        text: ' ($totalEntries ${AppConstants.entriesSuffix})',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w500,
-                          fontSize: 12.sp,
-                          color: appThemeColors.grey2,
-                        ),
-                      ),
-                    ],
+          Row(
+            children: [
+              _buildNavButton(
+                context: context,
+                colors: appThemeColors,
+                isPrevious: true,
+                onTap: () => _changeYear(-1),
+              ),
+              Expanded(
+                child: Center(
+                  child: SegmentedPillPair(
+                    leadingLabel: '${_selectedYearDate.year}',
+                    trailingLabel:
+                        '$totalEntries ${AppConstants.entriesSuffix.tr.trim()}',
+                    trailingTextColor: appThemeColors.grey2,
                   ),
                 ),
-                InkWell(
-                  onTap: () => _changeYear(1),
-                  child: Icon(Icons.chevron_right,
-                      color: appThemeColors.grey2, size: 24.sp),
-                ),
-              ],
-            ),
+              ),
+              _buildNavButton(
+                context: context,
+                colors: appThemeColors,
+                isPrevious: false,
+                onTap: () => _changeYear(1),
+              ),
+            ],
           ),
-          SizedBox(height: 8.h),
+          SizedBox(height: 10.h),
           Expanded(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -335,7 +341,13 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
                     ),
                     SizedBox(height: 4.h),
                     Text(
-                      DateFormat('MMM').format(DateTime(0, month))[0],
+                      () {
+                        final abbr = AppTranslations.formatDate(
+                          DateTime(0, month),
+                          'MMM',
+                        );
+                        return abbr.isNotEmpty ? abbr.substring(0, 1) : '';
+                      }(),
                       style: TextStyle(
                         fontSize: 10.sp,
                         color: appThemeColors.grey2,
@@ -409,18 +421,23 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              AppConstants.calendar,
-              style: TextStyle(
-                fontSize: 20.sp,
-                fontWeight: FontWeight.bold,
-                color: appThemeColors.grey10,
-                fontFamily: AppConstants.font,
-                letterSpacing: -0.2,
+            Expanded(
+              child: Text(
+                AppConstants.calendar.tr,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 20.sp,
+                  fontWeight: FontWeight.bold,
+                  color: appThemeColors.grey10,
+                  fontFamily: AppConstants.font,
+                  letterSpacing: -0.2,
+                ),
               ),
             ),
-            SizedBox(
-              width: 200.w,
+            SizedBox(width: 8.w),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: 220.w),
               child: CupertinoSlidingSegmentedControl<CalendarType>(
                 backgroundColor: appThemeColors.grey5,
                 thumbColor: appThemeColors.grey7,
@@ -435,34 +452,43 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
                 children: {
                   CalendarType.standard: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 4.w),
-                    child: Text(
-                      AppConstants.standard,
-                      style: TextStyle(
-                        fontSize: 12.sp,
-                        fontFamily: AppConstants.font,
-                        color: appThemeColors.grey10,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        AppConstants.standard.tr,
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          fontFamily: AppConstants.font,
+                          color: appThemeColors.grey10,
+                        ),
                       ),
                     ),
                   ),
                   CalendarType.media: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 4.w),
-                    child: Text(
-                      AppConstants.media,
-                      style: TextStyle(
-                        fontSize: 12.sp,
-                        fontFamily: AppConstants.font,
-                        color: appThemeColors.grey10,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        AppConstants.media.tr,
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          fontFamily: AppConstants.font,
+                          color: appThemeColors.grey10,
+                        ),
                       ),
                     ),
                   ),
                   CalendarType.mood: Padding(
                     padding: EdgeInsets.symmetric(horizontal: 4.w),
-                    child: Text(
-                      AppConstants.mood,
-                      style: TextStyle(
-                        fontSize: 12.sp,
-                        fontFamily: AppConstants.font,
-                        color: appThemeColors.grey10,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        AppConstants.mood.tr,
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          fontFamily: AppConstants.font,
+                          color: appThemeColors.grey10,
+                        ),
                       ),
                     ),
                   ),
@@ -481,34 +507,34 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
           child: Column(
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  InkWell(
+                  _buildNavButton(
+                    context: context,
+                    colors: appThemeColors,
+                    isPrevious: true,
                     onTap: () => _changeMonth(-1),
-                    child: Icon(Icons.chevron_left,
-                        color: appThemeColors.grey2, size: 24.sp),
                   ),
-                  Text(
-                    DateFormat('MMMM yyyy').format(_calendarDate),
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.bold,
-                      color: appThemeColors.grey10,
-                      fontFamily: AppConstants.font,
-                      letterSpacing: -0.2,
+                  Expanded(
+                    child: Center(
+                      child: SegmentedPillPair(
+                        leadingLabel:
+                            AppConstants.months[_calendarDate.month - 1].tr,
+                        trailingLabel: '${_calendarDate.year}',
+                      ),
                     ),
                   ),
-                  InkWell(
+                  _buildNavButton(
+                    context: context,
+                    colors: appThemeColors,
+                    isPrevious: false,
                     onTap: () => _changeMonth(1),
-                    child: Icon(Icons.chevron_right,
-                        color: appThemeColors.grey2, size: 24.sp),
                   ),
                 ],
               ),
               SizedBox(height: 16.h),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+                children: AppTranslations.weekdayShortNames()
                     .map((day) => Text(day,
                     style: TextStyle(
                         color: appThemeColors.grey2,
@@ -518,110 +544,157 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
                     .toList(),
               ),
               SizedBox(height: 8.h),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                ),
-                itemCount: daysInMonth + weekdayOfFirstDay,
-                itemBuilder: (context, index) {
-                  if (index < weekdayOfFirstDay) {
-                    return const SizedBox.shrink();
+              Obx(() {
+                final entriesByDay = <int, List<JournalEntry>>{};
+                for (final e in controller.journalEntries) {
+                  if (e.createdAt.year == _calendarDate.year &&
+                      e.createdAt.month == _calendarDate.month) {
+                    entriesByDay.putIfAbsent(e.createdAt.day, () => []).add(e);
                   }
-                  final day = index - weekdayOfFirstDay + 1;
-                  final currentDate =
-                  DateTime(_calendarDate.year, _calendarDate.month, day);
-                  final isToday = day == now.day &&
-                      _calendarDate.month == now.month &&
-                      _calendarDate.year == now.year;
+                }
+                final totalCells = daysInMonth + weekdayOfFirstDay;
+                final rowCount = (totalCells + 6) ~/ 7;
+                final moodImagesSnapshot = controller.moodImages;
 
-                  final entriesForDay = controller.journalEntries.where((e) {
-                    return e.createdAt.year == currentDate.year &&
-                        e.createdAt.month == currentDate.month &&
-                        e.createdAt.day == currentDate.day;
-                  }).toList();
-
-                  final hasJournalEntry = entriesForDay.isNotEmpty;
-
-                  int? averageMood;
-                  if (_selectedCalendarType == CalendarType.mood && hasJournalEntry) {
-                    final moods = entriesForDay.map((e) => e.moodIndex).whereType<int>().toList();
-                    if (moods.isNotEmpty) {
-                      averageMood = (moods.reduce((a, b) => a + b) / moods.length).round();
-                    }
-                  }
-
-                  return GestureDetector(
-                    onTap: () =>
-                        _showEntriesForDate(context, currentDate, controller),
-                    child: Container(
-                      margin: EdgeInsets.all(2.w),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: Colors.transparent,
-                        borderRadius: BorderRadius.circular(8.r),
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          if (_selectedCalendarType == CalendarType.standard && hasJournalEntry)
-                            Container(
-                              decoration: BoxDecoration(
-                                color: appThemeColors.grey4,
-                                borderRadius: BorderRadius.circular(8.r),
-                              ),
+                return Column(
+                  children: List.generate(rowCount, (row) {
+                    return Row(
+                      children: List.generate(7, (col) {
+                        final index = row * 7 + col;
+                        if (index < weekdayOfFirstDay || index >= totalCells) {
+                          return const Expanded(
+                            child: AspectRatio(
+                              aspectRatio: 1,
+                              child: SizedBox.shrink(),
                             ),
-                          if (_selectedCalendarType == CalendarType.media && hasJournalEntry)
-                            _buildMediaCell(entriesForDay),
-                          if (_selectedCalendarType == CalendarType.mood && averageMood != null)
-                            _buildMoodCell(averageMood, appThemeColors),
+                          );
+                        }
+                        final day = index - weekdayOfFirstDay + 1;
+                        final currentDate = DateTime(
+                          _calendarDate.year,
+                          _calendarDate.month,
+                          day,
+                        );
+                        final isToday = day == now.day &&
+                            _calendarDate.month == now.month &&
+                            _calendarDate.year == now.year;
 
-                          Container(
-                            width: 32.w,
-                            height: 32.w,
-                            alignment: Alignment.center,
-                            decoration: BoxDecoration(
-                              color: isToday && _selectedCalendarType == CalendarType.standard
-                                  ? appThemeColors.primary.withOpacity(0.8)
-                                  : Colors.transparent,
-                              shape: BoxShape.circle,
-                              border: isToday && _selectedCalendarType != CalendarType.standard
-                                  ? Border.all(color: appThemeColors.primary, width: 2)
-                                  : null,
-                            ),
-                            child: Text(
-                              '$day',
-                              style: TextStyle(
-                                color: _selectedCalendarType != CalendarType.standard && hasJournalEntry
-                                    ? Colors.white
-                                    : (isToday && _selectedCalendarType == CalendarType.standard
-                                        ? appThemeColors.grey7
-                                        : appThemeColors.grey10),
-                                fontWeight: isToday
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                                fontFamily: AppConstants.font,
-                                letterSpacing: -0.2,
-                                shadows: _selectedCalendarType != CalendarType.standard && hasJournalEntry ? [
-                                  const Shadow(
-                                    color: Colors.black,
-                                    offset: Offset.zero, // Fixed offset constructor
-                                    blurRadius: 4,
-                                  )
-                                ] : null,
+                        final entriesForDay =
+                            entriesByDay[day] ?? const <JournalEntry>[];
+                        final hasJournalEntry = entriesForDay.isNotEmpty;
+
+                        int? averageMood;
+                        if (_selectedCalendarType == CalendarType.mood &&
+                            hasJournalEntry) {
+                          var sumMood = 0;
+                          var moodCount = 0;
+                          for (final e in entriesForDay) {
+                            if (e.moodIndex != null) {
+                              sumMood += e.moodIndex!;
+                              moodCount++;
+                            }
+                          }
+                          if (moodCount > 0) {
+                            averageMood = (sumMood / moodCount).round();
+                          }
+                        }
+
+                        final mediaPreview =
+                            _selectedCalendarType == CalendarType.media &&
+                                    hasJournalEntry
+                                ? _buildMediaCell(entriesForDay)
+                                : null;
+
+                        return Expanded(
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: GestureDetector(
+                              onTap: () => _showEntriesForDate(
+                                  context, currentDate, controller),
+                              child: Container(
+                                margin: EdgeInsets.all(2.w),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(8.r),
+                                ),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    if (_selectedCalendarType ==
+                                            CalendarType.standard &&
+                                        hasJournalEntry)
+                                      Container(
+                                        decoration: BoxDecoration(
+                                          color: appThemeColors.grey4,
+                                          borderRadius:
+                                              BorderRadius.circular(8.r),
+                                        ),
+                                      ),
+                                    if (mediaPreview != null) mediaPreview,
+                                    if (_selectedCalendarType ==
+                                            CalendarType.mood &&
+                                        averageMood != null)
+                                      _buildMoodCell(
+                                          averageMood, appThemeColors),
+                                    Container(
+                                      width: 32.w,
+                                      height: 32.w,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: isToday &&
+                                                _selectedCalendarType ==
+                                                    CalendarType.standard
+                                            ? appThemeColors.primary
+                                                .withOpacity(0.8)
+                                            : Colors.transparent,
+                                        shape: BoxShape.circle,
+                                        border: isToday &&
+                                                _selectedCalendarType !=
+                                                    CalendarType.standard
+                                            ? Border.all(
+                                                color: appThemeColors.primary,
+                                                width: 2,
+                                              )
+                                            : null,
+                                      ),
+                                      child: Text(
+                                        '$day',
+                                        style: TextStyle(
+                                          color: _selectedCalendarType !=
+                                                      CalendarType.standard &&
+                                                  hasJournalEntry
+                                              ? Colors.white
+                                              : (isToday &&
+                                                      _selectedCalendarType ==
+                                                          CalendarType.standard
+                                                  ? appThemeColors.grey7
+                                                  : appThemeColors.grey10),
+                                          fontWeight: isToday
+                                              ? FontWeight.bold
+                                              : FontWeight.normal,
+                                          fontFamily: AppConstants.font,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                                    ),
+                                    if (_selectedCalendarType ==
+                                            CalendarType.mood &&
+                                        averageMood != null)
+                                      _buildMoodIconOverlay(
+                                        averageMood,
+                                        moodImagesSnapshot[averageMood],
+                                      ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-
-                          if (_selectedCalendarType == CalendarType.mood && averageMood != null)
-                            _buildMoodIconOverlay(averageMood),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
+                        );
+                      }),
+                    );
+                  }),
+                );
+              }),
             ],
           ),
         ),
@@ -629,42 +702,44 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
     );
   }
 
-  Widget _buildMediaCell(List<JournalEntry> entries) {
+  Widget? _buildMediaCell(List<JournalEntry> entries) {
     for (var entry in entries) {
       if (entry.galleryImages.isNotEmpty) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(8.r),
-          child: Opacity(
-            opacity: 0.6,
-            child: MediaThumbnail(media: entry.galleryImages.first),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              MediaThumbnail(
+                media: entry.galleryImages.first,
+                maxDecodeSize: 120,
+              ),
+              ColoredBox(color: Colors.black.withValues(alpha: 0.34)),
+            ],
           ),
         );
       }
       if (entry.cameraPhotos.isNotEmpty) {
         return ClipRRect(
           borderRadius: BorderRadius.circular(8.r),
-          child: Opacity(
-            opacity: 0.6,
-            child: MediaThumbnail(media: entry.cameraPhotos.first),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              MediaThumbnail(
+                media: entry.cameraPhotos.first,
+                maxDecodeSize: 120,
+              ),
+              ColoredBox(color: Colors.black.withValues(alpha: 0.34)),
+            ],
           ),
         );
       }
     }
-    return const SizedBox.shrink();
+    return null;
   }
 
   Widget _buildMoodCell(int moodIndex, AppThemeColors colors) {
-    final accentColors = [
-      colors.aPurple[0],
-      colors.aPink[0],
-      colors.aBlue[0],
-      colors.aTeal[0],
-      colors.aMint[0],
-      colors.aGreen[0],
-      colors.aYellow[0],
-    ];
-
-    final bgColor = accentColors[moodIndex.clamp(0, 6)].withOpacity(0.6);
+    final bgColor = MoodHelper.getAccentColor(moodIndex).withOpacity(0.6);
 
     return Container(
       decoration: BoxDecoration(
@@ -674,32 +749,24 @@ class _InsightsBottomSheetState extends State<InsightsBottomSheet> {
     );
   }
 
-  Widget _buildMoodIconOverlay(int moodIndex) {
-    final HomeController controller = Get.find();
+  Widget _buildMoodIconOverlay(int moodIndex, ui.Image? rasterizedImage) {
     return Positioned.fill(
       child: Padding(
         padding: EdgeInsets.all(4.w),
         child: Align(
           alignment: Alignment.topRight,
-          child: Opacity(
-            opacity: 0.9,
-            child: Obx(() {
-              final rasterizedImage = controller.moodImages[moodIndex];
-              if (rasterizedImage != null) {
-                return RawImage(
+          child: rasterizedImage != null
+              ? RawImage(
                   image: rasterizedImage,
                   width: 12.w,
-                  height: 12.h,
-                  filterQuality: ui.FilterQuality.high,
-                );
-              }
-              return SvgPicture.asset(
-                AppConstants.moods[moodIndex]['svg']!,
-                width: 12.w,
-                height: 12.h,
-              );
-            }),
-          ),
+                  height: 12.w,
+                  filterQuality: ui.FilterQuality.medium,
+                )
+              : MoodHelper.buildMoodSvg(
+                  moodIndex,
+                  width: 12.w,
+                  height: 12.w,
+                ),
         ),
       ),
     );
@@ -730,8 +797,6 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
     final appThemeColors = AppTheme.colorsOf(context);
     final HomeController controller = Get.find();
 
-    final String title = DateFormat('MMMM d').format(widget.date);
-
     return Material(
       child: Scaffold(
         backgroundColor: appThemeColors.grey6,
@@ -739,15 +804,9 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
           backgroundColor: appThemeColors.grey6,
           elevation: 0,
           centerTitle: true,
-          title: Text(
-            title,
-            style: TextStyle(
-              color: appThemeColors.grey10,
-              fontWeight: FontWeight.bold,
-              fontSize: 18.sp,
-              fontFamily: AppConstants.font,
-              letterSpacing: -0.2,
-            ),
+          title: SegmentedPillPair(
+            leadingLabel: AppTranslations.formatDate(widget.date, 'MMMM'),
+            trailingLabel: AppTranslations.formatDate(widget.date, 'd'),
           ),
           leading: Padding(
             padding: const EdgeInsets.all(8.0),
@@ -784,7 +843,7 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
           if (entriesToShow.isEmpty) {
             return Center(
               child: Text(
-                AppConstants.noEntriesForDate,
+                AppConstants.noEntriesForDate.tr,
                 style: TextStyle(
                   color: appThemeColors.grey2,
                   fontSize: 16.sp,
@@ -820,7 +879,7 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
                         _ViewType.tiles: Padding(
                           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
                           child: Text(
-                            AppConstants.tiles,
+                            AppConstants.tiles.tr,
                             style: TextStyle(
                               fontSize: 14.sp,
                               fontFamily: AppConstants.font,
@@ -831,7 +890,7 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
                         _ViewType.graph: Padding(
                           padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
                           child: Text(
-                            AppConstants.graph,
+                            AppConstants.graph.tr,
                             style: TextStyle(
                               fontSize: 14.sp,
                               fontFamily: AppConstants.font,
@@ -887,7 +946,7 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
               ),
             ),
             if (avgMoodIndex != null && widget.calendarType == CalendarType.mood) ...[
-              Center(child: _buildCenteredMoodSummary(avgMoodIndex, AppConstants.averageForThisDay, colors)),
+              Center(child: _buildCenteredMoodSummary(avgMoodIndex, AppConstants.averageForThisDay.tr, colors)),
               SizedBox(height: 32.h),
             ],
             Container(
@@ -906,14 +965,20 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
     );
   }
 
-  Widget _buildCenteredMoodSummary(int moodIndex, String description, AppThemeColors colors) {
+  Widget _buildCenteredMoodSummary(
+      int moodIndex, String description, AppThemeColors colors) {
+    final safeIdx = moodIndex.clamp(0, AppConstants.moods.length - 1);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildMoodIcon(moodIndex, 64.w),
+        AnimatedBloubMood(
+          moodProgress: safeIdx.toDouble(),
+          size: 88.w,
+        ),
         SizedBox(height: 12.h),
         Text(
-          "${AppConstants.mostly} ${AppConstants.moods[moodIndex]['label']}",
+          "${AppConstants.mostly.tr} ${(AppConstants.moods[safeIdx]['label'] ?? '').tr}",
           style: TextStyle(
             color: colors.grey10,
             fontSize: 20.sp,
@@ -945,12 +1010,17 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
       itemBuilder: (context, index) {
         final year = groupedByYear.keys.elementAt(index);
         final entriesInYear = groupedByYear[year]!;
-        entriesInYear.sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
-        final moods = entriesInYear.map((e) => e.moodIndex).whereType<int>().toList();
-        final int? avgMoodIndex = moods.isNotEmpty
-            ? (moods.reduce((a, b) => a + b) / moods.length).round()
-            : null;
+        var moodSum = 0;
+        var moodCount = 0;
+        for (final e in entriesInYear) {
+          if (e.moodIndex != null) {
+            moodSum += e.moodIndex!;
+            moodCount++;
+          }
+        }
+        final int? avgMoodIndex =
+            moodCount > 0 ? (moodSum / moodCount).round() : null;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -970,7 +1040,7 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
               ),
             ),
             if (avgMoodIndex != null && widget.calendarType == CalendarType.mood) ...[
-              Center(child: _buildCenteredMoodSummary(avgMoodIndex, AppConstants.averageForThisDay, appThemeColors)),
+              Center(child: _buildCenteredMoodSummary(avgMoodIndex, AppConstants.averageForThisDay.tr, appThemeColors)),
               SizedBox(height: 32.h),
             ],
             ...entriesInYear.map((entry) {
@@ -1001,27 +1071,8 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
       }
       grouped[year]!.add(entry);
     }
+    grouped.forEach((_, list) => list.sort((a, b) => a.createdAt.compareTo(b.createdAt)));
     return grouped;
-  }
-
-  Widget _buildMoodIcon(int moodIndex, double size) {
-    final HomeController controller = Get.find();
-    return Obx(() {
-      final rasterizedImage = controller.moodImages[moodIndex];
-      if (rasterizedImage != null) {
-        return RawImage(
-          image: rasterizedImage,
-          width: size,
-          height: size,
-          filterQuality: ui.FilterQuality.high,
-        );
-      }
-      return SvgPicture.asset(
-        AppConstants.moods[moodIndex]['svg']!,
-        width: size,
-        height: size,
-      );
-    });
   }
 
   void _onEntryTap(BuildContext context, JournalEntry entry) {
@@ -1032,6 +1083,7 @@ class _EntriesForDateBottomSheetState extends State<EntriesForDateBottomSheet> {
       backgroundColor: Colors.transparent,
       builder: (modalContext) {
         return SafeArea(
+          bottom: false,
           child: ReadJournalBottomSheet(entry: entry),
         );
       },
@@ -1052,6 +1104,44 @@ class _MoodGraphState extends State<MoodGraph> {
   int? _touchedIndex;
   OverlayEntry? _overlayEntry;
   final LayerLink _layerLink = LayerLink();
+  late List<({int timeInMinutes, int moodIndex})> _processedData;
+
+  @override
+  void initState() {
+    super.initState();
+    _recomputeProcessedData();
+  }
+
+  @override
+  void didUpdateWidget(covariant MoodGraph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.entries, widget.entries)) {
+      _recomputeProcessedData();
+    }
+  }
+
+  void _recomputeProcessedData() {
+    if (widget.entries.isEmpty) {
+      _processedData = const [];
+      return;
+    }
+    final Map<int, List<int>> rawPoints = {};
+    for (final entry in widget.entries) {
+      if (entry.moodIndex == null) continue;
+      final timeInMinutes = entry.createdAt.hour * 60 + entry.createdAt.minute;
+      rawPoints.putIfAbsent(timeInMinutes, () => []).add(entry.moodIndex!);
+    }
+    final sortedTimes = rawPoints.keys.toList()..sort();
+    _processedData = [
+      for (final time in sortedTimes)
+        (
+          timeInMinutes: time,
+          moodIndex:
+              (rawPoints[time]!.reduce((a, b) => a + b) / rawPoints[time]!.length)
+                  .round(),
+        ),
+    ];
+  }
 
   @override
   void dispose() {
@@ -1067,24 +1157,7 @@ class _MoodGraphState extends State<MoodGraph> {
   @override
   Widget build(BuildContext context) {
     final appThemeColors = AppTheme.colorsOf(context);
-
-    if (widget.entries.isEmpty) return const SizedBox.shrink();
-
-    // Group and average mood for same timestamps
-    final Map<int, List<int>> rawPoints = {};
-    for (var entry in widget.entries) {
-      if (entry.moodIndex == null) continue;
-      final timeInMinutes = entry.createdAt.hour * 60 + entry.createdAt.minute;
-      rawPoints.putIfAbsent(timeInMinutes, () => []).add(entry.moodIndex!);
-    }
-
-    final List<({int timeInMinutes, int moodIndex})> processedData = [];
-    final sortedTimes = rawPoints.keys.toList()..sort();
-    for (final time in sortedTimes) {
-      final moods = rawPoints[time]!;
-      final avgMood = (moods.reduce((a, b) => a + b) / moods.length).round();
-      processedData.add((timeInMinutes: time, moodIndex: avgMood));
-    }
+    final processedData = _processedData;
 
     if (processedData.isEmpty) return const SizedBox.shrink();
 
@@ -1108,12 +1181,14 @@ class _MoodGraphState extends State<MoodGraph> {
                     onPanUpdate: (details) => _handleTouch(details.localPosition, constraints.maxWidth, constraints.maxHeight, processedData, appThemeColors),
                     onPanEnd: (_) => _handleTouchEnd(),
                     onTapUp: (_) => _handleTouchEnd(),
-                    child: CustomPaint(
-                      size: Size(constraints.maxWidth, constraints.maxHeight),
-                      painter: _MoodGraphPainter(
-                        data: processedData,
-                        colors: appThemeColors,
-                        touchedIndex: _touchedIndex,
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size(constraints.maxWidth, constraints.maxHeight),
+                        painter: _MoodGraphPainter(
+                          data: processedData,
+                          colors: appThemeColors,
+                          touchedIndex: _touchedIndex,
+                        ),
                       ),
                     ),
                   ),
@@ -1126,11 +1201,11 @@ class _MoodGraphState extends State<MoodGraph> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _timeLabel('12 AM', appThemeColors),
-            _timeLabel('6 AM', appThemeColors),
-            _timeLabel('12 PM', appThemeColors),
-            _timeLabel('6 PM', appThemeColors),
-            _timeLabel('11:59 PM', appThemeColors),
+            _timeLabel(AppTranslations.formatJm(DateTime(2024, 1, 1, 0, 0)), appThemeColors),
+            _timeLabel(AppTranslations.formatJm(DateTime(2024, 1, 1, 6, 0)), appThemeColors),
+            _timeLabel(AppTranslations.formatJm(DateTime(2024, 1, 1, 12, 0)), appThemeColors),
+            _timeLabel(AppTranslations.formatJm(DateTime(2024, 1, 1, 18, 0)), appThemeColors),
+            _timeLabel(AppTranslations.formatJm(DateTime(2024, 1, 1, 23, 59)), appThemeColors),
           ],
         ),
       ],
@@ -1196,19 +1271,10 @@ class _MoodGraphState extends State<MoodGraph> {
 
     final hour = item.timeInMinutes ~/ 60;
     final minute = item.timeInMinutes % 60;
-    final timeStr = DateFormat('h:mm a').format(DateTime(2024, 1, 1, hour, minute));
-    final moodLabel = AppConstants.moods[item.moodIndex.clamp(0, 6)]['label'];
+    final timeStr = AppTranslations.formatJm(DateTime(2024, 1, 1, hour, minute));
+    final moodLabel = AppConstants.moods[item.moodIndex.clamp(0, 6)]['label']?.tr;
 
-    final accentColors = [
-      colors.aPurple[1],
-      colors.aPink[1],
-      colors.aBlue[1],
-      colors.aTeal[1],
-      colors.aMint[1],
-      colors.aGreen[1],
-      colors.aYellow[1],
-    ];
-    final accentColor = accentColors[item.moodIndex.clamp(0, 6)];
+    final accentColor = MoodHelper.getAccentColor(item.moodIndex);
 
     _overlayEntry = OverlayEntry(
       builder: (context) => Stack(
@@ -1261,13 +1327,16 @@ class _MoodGraphState extends State<MoodGraph> {
                         ],
                       ),
                     ),
-                    Padding(
-                      padding: EdgeInsets.only(left: arrowRelativeX - 6.w),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: CustomPaint(
-                          size: Size(12.w, 6.h),
-                          painter: _TooltipArrowPainter(color: accentColor),
+                    Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: Padding(
+                        padding: EdgeInsets.only(left: arrowRelativeX - 6.w),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: CustomPaint(
+                            size: Size(12.w, 6.h),
+                            painter: _TooltipArrowPainter(color: accentColor),
+                          ),
                         ),
                       ),
                     ),
@@ -1425,15 +1494,14 @@ class _MoodGraphPainter extends CustomPainter {
       ..style = PaintingStyle.fill;
     canvas.drawPath(fillPath, fillPaint);
 
-    // 5. Shadow
+    // 5. Crisp soft halo without expensive blur filter during scrubbing
     canvas.drawPath(
       path,
       Paint()
-        ..color = Colors.black.withOpacity(0.2)
-        ..strokeWidth = 3.0
+        ..color = colors.primary.withValues(alpha: 0.14)
+        ..strokeWidth = 6.0
         ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        ..strokeCap = StrokeCap.round,
     );
 
     // 6. Main Line
@@ -1449,24 +1517,19 @@ class _MoodGraphPainter extends CustomPainter {
   }
 
   void _drawPoints(Canvas canvas, List<Offset> points) {
+    final borderPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = colors.grey7;
     final dotPaint = Paint()..style = PaintingStyle.fill;
     for (int i = 0; i < points.length; i++) {
       final moodIndex = data[i].moodIndex.clamp(0, 6);
-      final accentColor = [
-        colors.aPurple[1],
-        colors.aPink[1],
-        colors.aBlue[1],
-        colors.aTeal[1],
-        colors.aMint[1],
-        colors.aGreen[1],
-        colors.aYellow[1],
-      ][moodIndex];
+      final accentColor = MoodHelper.getAccentColor(moodIndex);
 
       final isTouched = i == touchedIndex;
       final radius = isTouched ? 6.r : 4.r;
 
       // Border
-      canvas.drawCircle(points[i], radius + 1.5.r, Paint()..color = colors.grey7);
+      canvas.drawCircle(points[i], radius + 1.5.r, borderPaint);
       // Inner dot
       canvas.drawCircle(points[i], radius, dotPaint..color = accentColor);
     }

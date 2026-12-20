@@ -5,6 +5,8 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/theme.dart';
+import 'package:open_jot/app/core/translations/app_translations.dart';
+import 'package:open_jot/app/core/widgets/custom_datetime_picker.dart';
 import 'package:open_jot/app/modules/settings/settings_controller.dart';
 
 class RemindersBottomSheet extends StatelessWidget {
@@ -29,121 +31,63 @@ class RemindersBottomSheet extends StatelessWidget {
 
     final textColor = appThemeColors.grey10;
 
-    Future<TimeOfDay?> _showTimePicker() async {
-      return await showTimePicker(
+    Future<TimeOfDay?> _showTimePicker() {
+      return showCustomTimePicker(
         context: context,
         initialTime: const TimeOfDay(hour: 20, minute: 0),
-        builder: (context, child) {
-          return Theme(
-            data: Theme.of(context).copyWith(
-              timePickerTheme: TimePickerThemeData(
-                backgroundColor: appThemeColors.grey6,
-                hourMinuteTextColor: appThemeColors.grey10,
-                hourMinuteColor: appThemeColors.grey4,
-                dayPeriodTextColor: appThemeColors.grey10,
-                dayPeriodColor: appThemeColors.grey4,
-                dialHandColor: appThemeColors.primary,
-                dialBackgroundColor: appThemeColors.grey5,
-                entryModeIconColor: appThemeColors.primary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16.r),
-                ),
-                hourMinuteShape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-              ),
-              colorScheme: Theme.of(context).colorScheme.copyWith(
-                surface: appThemeColors.grey5,
-                onSurface: appThemeColors.grey10,
-                primary: appThemeColors.primary,
-                onPrimary: appThemeColors.onPrimary,
-              ),
-              textButtonTheme: TextButtonThemeData(
-                style: TextButton.styleFrom(
-                  foregroundColor: appThemeColors.primary,
-                ),
-              ),
-              dialogBackgroundColor: appThemeColors.grey6,
-            ),
-            child: child!,
-          );
-        },
+        showNowButton: false,
       );
     }
 
-    return Material(
-      color: Colors.transparent,
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.7,
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.only(
-            topLeft: Radius.circular(20.r),
-            topRight: Radius.circular(20.r),
+    return Scaffold(
+      backgroundColor: backgroundColor,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        centerTitle: true,
+        leading: IconButton(
+          icon: Icon(
+            Icons.close_rounded,
+            color: textColor,
+          ),
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        title: Text(
+          AppConstants.reminders.tr,
+          style: TextStyle(
+            color: textColor,
+            fontSize: 17.sp,
+            fontWeight: FontWeight.w600,
+            fontFamily: AppConstants.font,
+            letterSpacing: -0.2,
           ),
         ),
-        child: Column(
-          children: [
-            // Handle
-            Container(
-              margin: EdgeInsets.only(top: 12.h, bottom: 8.h),
-              width: 40.w,
-              height: 4.h,
-              decoration: BoxDecoration(
-                color: appThemeColors.grey4,
-                borderRadius: BorderRadius.circular(2.r),
-              ),
+        actions: [
+          IconButton(
+            icon: Icon(
+              Icons.add_rounded,
+              color: appThemeColors.primary,
             ),
-            // Header
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    AppConstants.reminders,
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 20.sp,
-                      fontWeight: FontWeight.bold,
-                      fontFamily: AppConstants.font,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    onPressed: () async {
-                      final picked = await _showTimePicker();
-                      if (picked != null) {
-                        controller.addReminder(picked);
-                      }
-                    },
-                    child: Container(
-                      padding: EdgeInsets.all(8.w),
-                      decoration: BoxDecoration(
-                        color: appThemeColors.primary.withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.add,
-                        color: appThemeColors.primary,
-                        size: 24.sp,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
+            onPressed: () async {
+              final picked = await _showTimePicker();
+              if (picked != null) {
+                controller.addReminder(picked);
+              }
+            },
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 20.h),
                 child: Obx(() {
                   if (controller.reminderTimes.isEmpty) {
                     return Center(
                       child: Padding(
                         padding: EdgeInsets.only(top: 40.h),
                         child: Text(
-                          "No reminders set.",
+                          AppConstants.noRemindersSet.tr,
                           style: TextStyle(
                             color: appThemeColors.grey3,
                             fontSize: 16.sp,
@@ -162,7 +106,7 @@ class RemindersBottomSheet extends StatelessWidget {
                         final time = controller.reminderTimes[index];
                         final now = DateTime.now();
                         final dt = DateTime(now.year, now.month, now.day, time.hour, time.minute);
-                        final timeStr = DateFormat.jm().format(dt);
+                        final timeStr = AppTranslations.formatJm(dt);
 
                         final isLast = index == controller.reminderTimes.length - 1;
 
@@ -177,25 +121,28 @@ class RemindersBottomSheet extends StatelessWidget {
                                   )
                                 : null,
                           ),
-                          child: ListTile(
-                            leading: Icon(Icons.access_time, color: textColor),
-                            title: Text(
-                              timeStr,
-                              style: TextStyle(
-                                color: textColor,
-                                fontSize: 16.sp,
-                                fontWeight: FontWeight.w500,
-                                fontFamily: AppConstants.font,
-                                letterSpacing: -0.2,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: ListTile(
+                              leading: Icon(Icons.access_time, color: textColor),
+                              title: Text(
+                                timeStr,
+                                style: TextStyle(
+                                  color: textColor,
+                                  fontSize: 16.sp,
+                                  fontWeight: FontWeight.w500,
+                                  fontFamily: AppConstants.font,
+                                  letterSpacing: -0.2,
+                                ),
                               ),
-                            ),
-                            trailing: CupertinoButton(
-                              padding: EdgeInsets.zero,
-                              onPressed: () => controller.removeReminder(index),
-                              child: Icon(
-                                Icons.delete_outline,
-                                color: appThemeColors.error.withOpacity(0.9),
-                                size: 24.sp,
+                              trailing: CupertinoButton(
+                                padding: EdgeInsets.zero,
+                                onPressed: () => controller.removeReminder(index),
+                                child: Icon(
+                                  Icons.delete_outline,
+                                  color: appThemeColors.error.withOpacity(0.9),
+                                  size: 24.sp,
+                                ),
                               ),
                             ),
                           ),
@@ -204,10 +151,6 @@ class RemindersBottomSheet extends StatelessWidget {
                     ),
                   );
                 }),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

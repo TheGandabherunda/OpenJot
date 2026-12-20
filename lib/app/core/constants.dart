@@ -64,14 +64,22 @@ class AppConstants {
   static const String audioTrack = "Audio track";
   static const String emptyDuration = "--:--";
 
+  static const String moodColors = "Mood Colors";
+  static const String customizeMoodColors = "Customize Mood Colors";
+  static const String reset = "Reset";
+  static const String resetMoodColors = "Reset to Default";
+  static const String resetMoodColorsConfirm = "Reset all mood colors to default?";
+  static const String paletteThemes = "Palette Themes";
+  static const String customColor = "Custom Color";
+
   static const List<Map<String, String>> moods = [
-    {'svg': 'assets/1.svg', 'label': veryUnpleasant},
-    {'svg': 'assets/2.svg', 'label': unpleasant},
-    {'svg': 'assets/3.svg', 'label': slightlyUnpleasant},
-    {'svg': 'assets/4.svg', 'label': neutral},
-    {'svg': 'assets/5.svg', 'label': slightlyPleasant},
-    {'svg': 'assets/6.svg', 'label': pleasant},
-    {'svg': 'assets/7.svg', 'label': veryPleasant},
+    {'label': veryUnpleasant},
+    {'label': unpleasant},
+    {'label': slightlyUnpleasant},
+    {'label': neutral},
+    {'label': slightlyPleasant},
+    {'label': pleasant},
+    {'label': veryPleasant},
   ];
 
   // Drafts & Auto-saves
@@ -227,6 +235,7 @@ class AppConstants {
   static const String changeTheme = "Change theme";
   static const String theme = "Theme";
   static const String pitchBlack = "Pitch Black";
+  static const String purpleTint = "Purple Tint";
   static const String themeLight = "Light";
   static const String themeDark = "Dark";
   static const String themeSystem = "System";
@@ -255,7 +264,7 @@ class AppConstants {
   static const String sharedImage = "Shared Image";
   static const String sharedVideo = "Shared Video";
   static const String sharedAudio = "Shared Audio (%s)";
-  static const String openJotRecording = "OpenJot recording (%s)";
+  static const String openJotRecording = "OpenJot.rec.%s";
   static const String openJotImage = "OpenJot image (%s)";
   static const String tags = "Tags";
   static const String addTags = "Add tags";
@@ -308,9 +317,39 @@ class AppConstants {
   // Hive Service
   static const String settingsBoxName = 'settings';
   static const String journalsBoxName = 'journals';
+
+  // OpenReflect storage. Chats follow the journals box encryption and are
+  // included in backups; model metadata and the trusted contact stay on device.
+  static const String reflectChatsBoxName = 'openreflect_chats';
+  static const String reflectModelsBoxName = 'openreflect_models';
+  static const String openReflectEnabledKey = 'openReflectEnabled';
+  static const String openReflectMoodOrganizationKey =
+      'openReflectMoodOrganization';
+  static const String openReflectDefaultTemporaryKey =
+      'openReflectDefaultTemporary';
+  static const String openReflectAutoDeleteDaysKey = 'openReflectAutoDeleteDays';
+  static const String openReflectLastAutoDeleteKey = 'openReflectLastAutoDelete';
+  static const String openReflectAutoSpeakKey = 'openReflectAutoSpeak';
+  static const String openReflectHelplineRegionKey =
+      'openReflectHelplineRegion';
+  static const String openReflectTrustedContactKey =
+      'openReflectTrustedContact';
+  static const String openReflectSelectedModelKey = 'openReflectSelectedModel';
+  static const String openReflectSttNoticeAckKey = 'openReflectSttNoticeAck';
+  static const String openReflectContextLookupKey = 'openReflectContextLookup';
+  static const String openReflectLookupWikipediaKey =
+      'openReflectLookupWikipedia';
+  static const String openReflectLookupWikidataKey =
+      'openReflectLookupWikidata';
+  static const String openReflectLookupDuckDuckGoKey =
+      'openReflectLookupDuckDuckGo';
+  static const String openReflectLookupDictionaryKey =
+      'openReflectLookupDictionary';
+  static const String backupFormatVersion = '2.0.0';
   static const String isFirstLaunchKey = 'isFirstLaunch';
   static const String themeKey = 'theme';
   static const String pitchBlackKey = 'pitchBlack';
+  static const String purpleTintKey = 'purpleTint';
   static const String dailyReminderKey = 'dailyReminder';
   static const String onThisDayKey = 'onThisDay'; // NEW
   static const String rtlSupportKey = 'rtlSupport'; // NEW
@@ -321,8 +360,135 @@ class AppConstants {
   static const String reminderSchemaVersionKey = 'reminder_schema_version';
   static const String appLockEnabledKey = 'appLockEnabled';
   static const String appLockPinKey = 'appLockPin';
+  static const String dbEncryptionEnabledKey = 'dbEncryptionEnabled';
+  static const String encryptionKdfSaltKey = 'encryptionKdfSalt';
+  static const String encryptionKdfIterationsKey = 'encryptionKdfIterations';
+  static const String encryptionWrappedDekKey = 'encryptionWrappedDek';
+  static const String encryptionBiometricEnabledKey =
+      'encryptionBiometricEnabled';
   static const String hideHomeStatsKey = 'hideHomeStats';
   static const String hideInsightsStatsKey = 'hideInsightsStats';
+  static const String appLocaleKey = 'appLocale';
+
+  // Language & Localization
+  static const String language = "Language";
+  static const String selectLanguage = "Select Language";
+  static const String systemDefault = "System Default";
+  static const String searchLanguagesHint = "Search languages...";
+  static const String languageChanged = "Language changed to %s.";
+
+  // Additional UI Strings (previously inline literals)
+  static const String journalEntryEmpty = "Journal entry cannot be empty";
+  static const String discardDateConfirm = "Discard the selected date/time for this entry?";
+  static const String addMediaLocationMoodFirst = "Add media, location, or mood first";
+  static const String newEntry = "New Entry";
+  static const String location = "Location";
+  static const String record = "Record";
+  static const String selectMomentsToJournal = "Select moments to journal";
+  static const String addMomentsFromMenu = "Add media, location, recording, or mood from menu";
+  static const String writeSomething = "Write Something";
+  static const String saveWithoutWriting = "Save Without Writing";
+  static const String oneLocation = "1 Location";
+  static const String mediaCount = "%d Media";
+  static const String recordingLabel = "Recording";
+  static const String startAudioRecording = "Start Audio Recording";
+  static const String howAreYouFeeling = "How are you feeling?";
+  static const String stateOfMind = "State of Mind";
+  static const String generatingPdf = "Generating PDF...";
+  static const String voiceRecording = "Voice Recording";
+  static const String audioRecording = "Audio Recording";
+  static const String couldNotLoadAudio = "Could not load audio file.";
+  static const String noRemindersSet = "No reminders set.";
+  static const String draftsNeverDeleted = "Drafts will never be deleted";
+  static const String draftsDeletedAfterDays = "Drafts will be deleted after %d days";
+  static const String dismiss = "Dismiss";
+  static const String selectTime = "Select Time";
+  static const String now = "Now";
+  static const String searchPlacesHint = "Search places, shops...";
+  static const String locationPermissionDenied = "Location permission denied.";
+  static const String failedGetCurrentLocation = "Failed to get current location.";
+  static const String authenticateToUnlock = "Please authenticate to unlock the app";
+  static const String encryptDatabase = "Encrypt Database";
+  static const String disableEncryption = "Disable Encryption";
+  static const String backupPasswordTitle = "Backup Password";
+  static const String changeMasterPasswordDesc =
+      "Enter your current master password and choose a new password (minimum 6 characters).";
+  static const String disableEncryptionDesc =
+      "Enter your master password to decrypt your database on disk and turn off encryption.";
+  static const String enableEncryptionDesc =
+      "Protect all journal notes locally with AES-256-GCM encryption. If you forget your master password, your encrypted data cannot be recovered.";
+  static const String verifyForBiometricsDesc =
+      "Enter your master password once to store an unlock key in secure hardware storage for biometric quick-unlock.";
+  static const String createBackupPasswordDesc =
+      "Set a strong password to encrypt this .openjot backup. You will need this password to restore it on any device.";
+  static const String enterBackupPasswordDesc =
+      "Enter the password used when this .openjot backup was created.";
+  static const String encryptDatabaseAction = "Encrypt Database";
+  static const String updatePasswordAction = "Update Password";
+  static const String decryptAndDisable = "Decrypt & Disable";
+  static const String enableBiometricsAction = "Enable Biometrics";
+  static const String createBackupAction = "Create Backup";
+  static const String decryptBackupAction = "Decrypt Backup";
+  static const String newMasterPasswordHint = "New master password";
+  static const String backupPasswordHint = "Backup password";
+  static const String masterPasswordHint = "Master password";
+  static const String enterCurrentMasterPasswordError = "Please enter your current master password.";
+  static const String passwordEmptyError = "Password cannot be empty.";
+  static const String passwordMinLengthError = "Password must be at least 6 characters long.";
+  static const String passwordsDoNotMatchError = "Passwords do not match.";
+  static const String currentMasterPasswordHint = "Current master password";
+  static const String confirmPasswordHint = "Confirm password";
+  static const String excludeUnsavedChangesMessage =
+      "You have unsaved changes. Are you sure you want to discard them and exit?";
+  static const String sortDefault = "Default";
+  static const String sortMutedFirst = "Muted first";
+  static const String sortUnmutedFirst = "Unmuted first";
+  static const String moodUnsavedChangesMessage =
+      "You have unsaved mood color changes. Would you like to save them before closing?";
+  static const String askSupport = "Ask Support";
+  static const String importSupportNote =
+      "Other app formats may not support all features. If you encounter issues or formats change, please raise an issue report so we can fix it.";
+  static const String extractingBackup = "Extracting backup...";
+  static const String parsingDatabase = "Parsing database...";
+  static const String dailyYouDbNotFound = "Daily You database not found in backup.";
+  static const String versionPrefix = "Version: %s";
+  static const String aboutSubtitle =
+      "A minimal, open-source journal to log your thoughts, moods, and memories. All your data stays on your device.";
+  static const String keyFeatures = "Key Features";
+  static const String aboutFeature1 = "• Clean, distraction-free writing experience.";
+  static const String aboutFeature2 = "• Add photos, voice notes, and music to your entries.";
+  static const String aboutFeature3 = "• Record your mood alongside your journals.";
+  static const String aboutFeature4 = "• Personalize with different text styles.";
+  static const String aboutFeature5 = "• Works fully offline, your data stays on your device.";
+  static const String openSource = "Open Source";
+  static const String openSourceDesc =
+      "OpenJot is an open-source application. The source code is publicly available for anyone to inspect, modify, and contribute. We believe in transparency and community collaboration.";
+  static const String dataPrivacy = "Data Privacy";
+  static const String dataPrivacyDesc =
+      "We value your privacy. OpenJot does not collect, store, or transmit any of your personal data. All your journal entries, including text, images, and audio files, are stored exclusively on your device.";
+  static const String linksTitle = "Links";
+  static const String sourceCodeOnGithub = "Source Code on GitHub";
+  static const String sendFeedback = "Send Feedback";
+  static const String couldNotLaunchUrl = "Could not launch URL";
+  static const String termsIntro =
+      "Welcome to OpenJot! This document outlines the terms and conditions for using our application. By using OpenJot, you agree to these terms.";
+  static const String termsSectionDataPrivacy = "Data Storage and Privacy";
+  static const String termsSectionDataPrivacyBody =
+      "OpenJot is designed to be a private space for your thoughts. All journal entries, including text, images, audio files, and other media, are stored exclusively on your local device. The application does not collect, store, or transmit any of your personal data to any external servers. We have no access to your content.";
+  static const String termsSectionUserContent = "User-Generated Content";
+  static const String termsSectionUserContentBody =
+      "You are solely responsible for the content you create and store within OpenJot. This includes any text, images, audio recordings, and other files you add to your journal entries. You are responsible for ensuring you have the necessary rights to use any content you import into the app.";
+  static const String termsSectionDisclaimer = "Disclaimer of Warranty";
+  static const String termsSectionDisclaimerBody =
+      "OpenJot is provided \"as is\" without any warranties, express or implied. We do not guarantee that the app will be error-free or uninterrupted. You use the application at your own risk.";
+  static const String termsSectionLiability = "Limitation of Liability";
+  static const String termsSectionLiabilityBody =
+      "In no event shall the developers of OpenJot be liable for any direct, indirect, incidental, special, or consequential damages, including but not limited to, loss of data, arising out of the use or inability to use this application.";
+  static const String termsSectionThirdParty = "Third-Party Libraries";
+  static const String termsSectionThirdPartyBody =
+      "This application utilizes the following third-party libraries, each governed by its own license:";
+  static const String couldNotRestoreNoMedia = "Database restored. No media found in backup.";
+  static const String audioFallbackLabel = "Audio";
   static const String storagePermissionsRequired =
       "Storage and media permissions are required to create a backup.";
   static const String selectBackupFolder = 'Select a folder to save the backup';
@@ -340,6 +506,45 @@ class AppConstants {
   static const String mediaManifestFileName = '/media_manifest.json';
   static const String backupFileNamePrefix = 'OpenJot-Backup-';
   static const String backupFileExtension = '.zip';
+  static const String encryptedBackupFileNamePrefix = 'OpenJot-Encrypted-';
+  static const String encryptedBackupFileExtension = '.openjot';
+
+  // Database Encryption & Encrypted Backup Strings
+  static const String databaseEncryption = "Database Encryption";
+  static const String databaseEncryptionDesc = "AES-256-GCM local encryption";
+  static const String changeMasterPassword = "Change Master Password";
+  static const String biometricUnlock = "Biometric Unlock";
+  static const String enterMasterPassword = "Enter Master Password";
+  static const String enterMasterPasswordHint =
+      "Enter your master password to decrypt your journal.";
+  static const String unlockButton = "Unlock";
+  static const String unlockWithBiometrics = "Unlock with Biometrics";
+  static const String incorrectMasterPassword =
+      "Incorrect master password. Please try again.";
+  static const String databaseEncryptedSuccess =
+      "Journal database encrypted with AES-256-GCM.";
+  static const String databaseDecryptedSuccess =
+      "Journal database decrypted and app lock turned off.";
+  static const String masterPasswordChangedSuccess =
+      "Master password updated successfully.";
+  static const String encryptedBackupPasswordRequired =
+      "A password is required to open an encrypted backup.";
+  static const String incorrectBackupPassword = "Incorrect backup password.";
+  static const String invalidBackupFile =
+      "Selected file is not a valid OpenJot backup.";
+  static const String encryptedBackup = "Encrypted Backup (.openjot)";
+  static const String encryptedBackupDesc =
+      "Protected with AES-256-GCM and a backup password";
+  static const String standardBackup = "Standard Backup (.zip)";
+  static const String standardBackupDesc =
+      "Unencrypted archive compatible with all versions";
+  static const String takingBackup = "Taking backup...";
+  static const String encryptingBackup = "Encrypting backup...";
+  static const String savingBackup = "Saving backup...";
+  static const String preparingBackup = "Preparing backup...";
+  static const String decryptingBackup = "Decrypting backup...";
+  static const String restoringBackup = "Restoring backup...";
+  static const String importingBackup = "Importing entries...";
   static const String backupEncodingFailed = "Failed to encode the backup file.";
   static const String backupCreatedSuccess = "Backup created successfully!";
   static const String backupFailed = "Failed to create backup: %s";

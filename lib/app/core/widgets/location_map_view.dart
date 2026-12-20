@@ -6,12 +6,12 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:get/get.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:open_jot/app/core/constants.dart';
 import 'package:open_jot/app/core/theme.dart';
 import 'package:open_jot/app/utils/foss_location.dart';
-import 'package:open_jot/app/core/widgets/custom_button.dart';
 
 // Animation Helper: A custom Tween for animating between two LatLng points.
 class LatLngTween extends Tween<LatLng> {
@@ -60,10 +60,10 @@ class _LocationMapViewState extends State<LocationMapView>
 
   // Sizing variables
   bool _isMaximized = false;
-  final double _defaultMinimizedHeight = 380.0;
-  final double _defaultMaximizedHeightRatio = 0.65;
 
   late final AnimationController _animationController;
+  final ValueNotifier<double> _compassAngle = ValueNotifier<double>(0.0);
+  final HttpClient _httpClient = HttpClient();
 
   @override
   void initState() {
@@ -91,6 +91,8 @@ class _LocationMapViewState extends State<LocationMapView>
     _animationController.dispose();
     _searchController.dispose();
     _debounce?.cancel();
+    _compassAngle.dispose();
+    _httpClient.close(force: true);
     super.dispose();
   }
 
@@ -140,7 +142,7 @@ class _LocationMapViewState extends State<LocationMapView>
     } else {
       if (mounted) {
         setState(() {
-          _permissionMessage = 'Location permission denied.';
+          _permissionMessage = AppConstants.locationPermissionDenied.tr;
         });
       }
     }
@@ -174,7 +176,7 @@ class _LocationMapViewState extends State<LocationMapView>
         if (mounted) {
           setState(() {
             _isLoading = false;
-            _permissionMessage = 'Failed to get current location.';
+            _permissionMessage = AppConstants.failedGetCurrentLocation.tr;
           });
         }
       }
@@ -182,7 +184,7 @@ class _LocationMapViewState extends State<LocationMapView>
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _permissionMessage = 'Failed to get current location: $e';
+          _permissionMessage = '${AppConstants.failedGetCurrentLocation.tr} ($e)';
         });
       }
     }
@@ -208,7 +210,7 @@ class _LocationMapViewState extends State<LocationMapView>
     try {
       final uri = Uri.parse(
           'https://nominatim.openstreetmap.org/search?q=${Uri.encodeComponent(query)}&format=json&addressdetails=1&limit=5');
-      final request = await HttpClient().getUrl(uri);
+      final request = await _httpClient.getUrl(uri);
       request.headers.add('User-Agent', 'OpenJotApp');
       final response = await request.close();
 
@@ -235,10 +237,17 @@ class _LocationMapViewState extends State<LocationMapView>
 
     if (lat != null && lon != null) {
       final location = LatLng(lat, lon);
+      final resolvedName = result['name']?.toString().trim() ??
+          result['display_name']?.toString().split(',').take(2).join(', ') ??
+          '';
+      if (resolvedName.isNotEmpty) {
+        FossLocation.cachePlaceName(location, resolvedName);
+      }
       setState(() {
         _selectedLocation = location;
         _searchResults = [];
-        _searchController.text = result['name'] ?? result['display_name']?.split(',').first ?? '';
+        _searchController.text =
+            result['name'] ?? result['display_name']?.split(',').first ?? '';
       });
       _moveToLocation(location, 16);
       FocusScope.of(context).unfocus();
@@ -288,9 +297,6 @@ class _LocationMapViewState extends State<LocationMapView>
   @override
   Widget build(BuildContext context) {
     final colors = AppTheme.colorsOf(context);
-    final screenHeight = MediaQuery.of(context).size.height;
-
-    final mapHeight = _isMaximized ? (screenHeight * _defaultMaximizedHeightRatio) : _defaultMinimizedHeight.h;
 
     if (_permissionMessage != null) {
       return Center(
@@ -310,73 +316,78 @@ class _LocationMapViewState extends State<LocationMapView>
       );
     }
 
-    return Stack(
-      children: [
-        CustomScrollView(
-          controller: widget.scrollController,
-          slivers: [
-            SliverToBoxAdapter(
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeInOutCubic,
-                height: mapHeight,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12.r),
-                  child: Stack(
-                    children: [
-                      FlutterMap(
-                        mapController: _mapController,
-                        options: MapOptions(
-                          initialCenter:
-                          _selectedLocation ?? const LatLng(20.5937, 78.9629),
-                          initialZoom: _selectedLocation != null ? 18 : 10,
-                          minZoom: 2.5,
-                          maxZoom: 18,
-                          onTap: _handleTap,
-                          onPositionChanged: (camera, hasGesture) {
-                            if (mounted) setState(() {});
-                          },
-                          cameraConstraint: CameraConstraint.contain(
-                            bounds: LatLngBounds(
-                              const LatLng(-90, -180),
-                              const LatLng(90, 180),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Stack(
+          children: [
+            CustomScrollView(
+              controller: widget.scrollController,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: constraints.maxHeight,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12.r),
+                      child: Stack(
+                        children: [
+                      RepaintBoundary(
+                        child: FlutterMap(
+                          mapController: _mapController,
+                          options: MapOptions(
+                            initialCenter:
+                            _selectedLocation ?? const LatLng(20.5937, 78.9629),
+                            initialZoom: _selectedLocation != null ? 18 : 10,
+                            minZoom: 2.5,
+                            maxZoom: 18,
+                            onTap: _handleTap,
+                            onPositionChanged: (camera, hasGesture) {
+                              final nextAngle = -(camera.rotation * math.pi / 180);
+                              if ((_compassAngle.value - nextAngle).abs() > 0.001) {
+                                _compassAngle.value = nextAngle;
+                              }
+                            },
+                            cameraConstraint: CameraConstraint.contain(
+                              bounds: LatLngBounds(
+                                const LatLng(-90, -180),
+                                const LatLng(90, 180),
+                              ),
                             ),
                           ),
-                        ),
-                        children: [
-                          TileLayer(
-                            urlTemplate:
-                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                            userAgentPackageName: 'org.thegandabherunda.openjot',
-                          ),
-                          if (_selectedLocation != null)
-                            MarkerLayer(
-                              markers: [
-                                Marker(
-                                  width: 80.w,
-                                  height: 80.w,
-                                  point: _selectedLocation!,
-                                  child: TweenAnimationBuilder<double>(
-                                    key: ValueKey(_selectedLocation),
-                                    tween: Tween(begin: 0.3, end: 1),
-                                    duration: const Duration(milliseconds: 500),
-                                    curve: Curves.easeOutBack,
-                                    builder: (context, scale, child) {
-                                      return Transform.scale(
-                                        scale: scale,
-                                        child: child,
-                                      );
-                                    },
-                                    child: Icon(
-                                      Icons.location_pin,
-                                      color: colors.aOrange[1],
-                                      size: 40.sp,
+                          children: [
+                            TileLayer(
+                              urlTemplate:
+                              'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                              userAgentPackageName: 'org.thegandabherunda.openjot',
+                            ),
+                            if (_selectedLocation != null)
+                              MarkerLayer(
+                                markers: [
+                                  Marker(
+                                    width: 80.w,
+                                    height: 80.w,
+                                    point: _selectedLocation!,
+                                    child: TweenAnimationBuilder<double>(
+                                      key: ValueKey(_selectedLocation),
+                                      tween: Tween(begin: 0.3, end: 1),
+                                      duration: const Duration(milliseconds: 500),
+                                      curve: Curves.easeOutBack,
+                                      builder: (context, scale, child) {
+                                        return Transform.scale(
+                                          scale: scale,
+                                          child: child,
+                                        );
+                                      },
+                                      child: Icon(
+                                        Icons.location_pin,
+                                        color: colors.aOrange[1],
+                                        size: 40.sp,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
-                        ],
+                                ],
+                              ),
+                          ],
+                        ),
                       ),
 
                       Positioned(
@@ -401,17 +412,17 @@ class _LocationMapViewState extends State<LocationMapView>
                                 controller: _searchController,
                                 onChanged: _onSearchChanged,
                                 decoration: InputDecoration(
-                                  hintText: 'Search places, shops...',
+                                  hintText: AppConstants.searchPlacesHint.tr,
                                   hintStyle: TextStyle(
                                     color: colors.grey2,
                                     fontSize: 14.sp,
                                   ),
                                   prefixIcon: Padding(
-                                    padding: EdgeInsets.only(left: 12.w, right: 4.w),
+                                    padding: EdgeInsetsDirectional.only(start: 12.w, end: 4.w),
                                     child: Icon(Icons.search_rounded, color: colors.grey1),
                                   ),
                                   suffixIcon: Padding(
-                                    padding: EdgeInsets.only(right: 8.w),
+                                    padding: EdgeInsetsDirectional.only(end: 8.w),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
@@ -512,86 +523,14 @@ class _LocationMapViewState extends State<LocationMapView>
                       ),
 
                       Positioned(
-                        top: 76.h,
+                        top: 72.h,
                         right: 12.w,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            FloatingActionButton.small(
-                              heroTag: 'maximize_map_btn',
-                              backgroundColor: colors.grey6.withOpacity(0.9),
-                              foregroundColor: colors.grey10,
-                              elevation: 2,
-                              onPressed: _toggleMaximize,
-                              child: Icon(
-                                _isMaximized ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                                size: 22.sp,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            FloatingActionButton.small(
-                              heroTag: 'current_location_btn',
-                              backgroundColor: colors.grey6.withOpacity(0.9),
-                              foregroundColor: colors.grey10,
-                              elevation: 2,
-                              onPressed: _isLoading ? null : () => _getCurrentLocation(moveMap: true),
-                              child: _isLoading
-                                  ? SizedBox(
-                                width: 18.w,
-                                height: 18.w,
-                                child: CircularProgressIndicator(
-                                  color: colors.grey10,
-                                  strokeWidth: 2,
-                                ),
-                              )
-                                  : Icon(
-                                _isSelectedLocationCurrentUserLocation()
-                                    ? Icons.my_location_rounded
-                                    : Icons.location_searching_rounded,
-                                size: 20.sp,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            FloatingActionButton.small(
-                              heroTag: 'north_map_btn',
-                              backgroundColor: colors.grey6.withOpacity(0.9),
-                              foregroundColor: colors.grey10,
-                              elevation: 2,
-                              onPressed: () {
-                                try {
-                                  _animatedMapMove(
-                                    _mapController.camera.center,
-                                    _mapController.camera.zoom,
-                                    destRotation: 0,
-                                  );
-                                } catch (_) {
-                                  // Map not ready yet
-                                }
-                              },
-                              child: Transform.rotate(
-                                angle: () {
-                                  try {
-                                    return -(_mapController.camera.rotation * math.pi / 180);
-                                  } catch (_) {
-                                    return 0.0;
-                                  }
-                                }(),
-                                child: Icon(
-                                  Icons.explore_rounded,
-                                  size: 22.sp,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                        child: _buildMapToolColumn(colors),
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
-            const SliverToBoxAdapter(
-              child: SizedBox(height: 100),
             ),
           ],
         ),
@@ -606,20 +545,162 @@ class _LocationMapViewState extends State<LocationMapView>
             duration: const Duration(milliseconds: 400),
             opacity: _selectedLocation != null ? 1 : 0,
             child: Center(
-              child: CustomButton(
-                onPressed: _addLocation,
-                borderRadius: 60,
-                text: 'Add',
-                icon: Icons.add_location_alt_outlined,
-                iconSize: 24,
-                color: colors.grey8,
-                textColor: colors.grey10,
-                textPadding:
-                EdgeInsets.symmetric(horizontal: 20.w, vertical: 16.h),
+              child: GestureDetector(
+                onTap: _addLocation,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      height: 44.h,
+                      padding: EdgeInsets.symmetric(horizontal: 14.w),
+                      decoration: BoxDecoration(
+                        color: colors.grey8,
+                        borderRadius: const BorderRadiusDirectional.horizontal(
+                          start: Radius.circular(50),
+                          end: Radius.circular(16),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.add_location_alt_outlined,
+                        color: colors.grey10,
+                        size: 20.sp,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Container(
+                      height: 44.h,
+                      padding: EdgeInsets.symmetric(horizontal: 20.w),
+                      decoration: BoxDecoration(
+                        color: colors.grey8,
+                        borderRadius: const BorderRadiusDirectional.horizontal(
+                          start: Radius.circular(16),
+                          end: Radius.circular(50),
+                        ),
+                      ),
+                      child: Center(
+                        child: Text(
+                          AppConstants.add.tr,
+                          textAlign: TextAlign.center,
+                          textHeightBehavior: const TextHeightBehavior(
+                            applyHeightToFirstAscent: false,
+                            applyHeightToLastDescent: false,
+                          ),
+                          style: TextStyle(
+                            color: colors.grey10,
+                            fontSize: 18.sp,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: AppConstants.font,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
+      ],
+    );
+      },
+    );
+  }
+
+  Widget _buildMapToolColumn(AppThemeColors colors) {
+    final buttons = <({VoidCallback? onTap, Widget child})>[
+      if (widget.onMaximizeToggled != null)
+        (
+          onTap: _toggleMaximize,
+          child: Icon(
+            _isMaximized
+                ? Icons.fullscreen_exit_rounded
+                : Icons.fullscreen_rounded,
+            size: 21.sp,
+            color: colors.grey10,
+          ),
+        ),
+      (
+        onTap: _isLoading ? null : () => _getCurrentLocation(moveMap: true),
+        child: _isLoading
+            ? SizedBox(
+                width: 18.w,
+                height: 18.w,
+                child: CircularProgressIndicator(
+                  color: colors.grey10,
+                  strokeWidth: 2,
+                ),
+              )
+            : Icon(
+                _isSelectedLocationCurrentUserLocation()
+                    ? Icons.my_location_rounded
+                    : Icons.location_searching_rounded,
+                size: 20.sp,
+                color: _isSelectedLocationCurrentUserLocation()
+                    ? colors.primary
+                    : colors.grey10,
+              ),
+      ),
+      (
+        onTap: () {
+          try {
+            _animatedMapMove(
+              _mapController.camera.center,
+              _mapController.camera.zoom,
+              destRotation: 0,
+            );
+          } catch (_) {
+            // Map not ready yet
+          }
+        },
+        child: ValueListenableBuilder<double>(
+          valueListenable: _compassAngle,
+          child: Icon(
+            Icons.explore_rounded,
+            size: 21.sp,
+            color: colors.grey10,
+          ),
+          builder: (context, angle, child) => Transform.rotate(
+            angle: angle,
+            child: child,
+          ),
+        ),
+      ),
+    ];
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < buttons.length; i++)
+          Padding(
+            padding: EdgeInsets.only(bottom: i < buttons.length - 1 ? 2 : 0),
+            child: GestureDetector(
+              onTap: buttons[i].onTap,
+              child: Container(
+                width: 42.w,
+                height: 42.w,
+                decoration: BoxDecoration(
+                  color: colors.grey5,
+                  borderRadius: buttons.length == 1
+                      ? BorderRadius.circular(50)
+                      : i == 0
+                          ? const BorderRadius.vertical(
+                              top: Radius.circular(50),
+                              bottom: Radius.circular(16),
+                            )
+                          : i == buttons.length - 1
+                              ? const BorderRadius.vertical(
+                                  top: Radius.circular(16),
+                                  bottom: Radius.circular(50),
+                                )
+                              : BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: buttons[i].child,
+              ),
+            ),
+          ),
       ],
     );
   }
