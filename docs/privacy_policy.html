@@ -185,14 +185,14 @@
         <h2 class="section-title">OpenReflect (Beta) — Optional On-Device AI</h2>
         <div class="section-content">
             <p><strong>OpenReflect</strong> is an optional, offline AI reflective journaling guide that is disabled by default. All chat inference runs locally on your device via <code>llama.cpp</code>; your messages and any relevant journal excerpts are never sent to cloud AI servers. Temporary chats are kept only in memory and are never written to storage.</p>
-            <p>No AI model weights are bundled in the app. When you choose to download a model, OpenJot connects directly to <strong>Hugging Face</strong> over HTTPS and verifies its SHA-256 checksum before enabling it. Tapping a crisis helpline button only opens your phone's dialer pre-filled—it never places a call automatically.</p>
+            <p>No AI model weights are bundled in the app. When you choose to download a model, OpenJot connects directly to <strong>Hugging Face</strong> over HTTPS and verifies its SHA-256 checksum before enabling it. If you manually turn on the optional <strong>Online topic context</strong> toggle (off by default), OpenReflect sends only a short 1–3 word neutral topic phrase (never your full chat message, crisis messages, or journal text) to open, no-key reference APIs (<strong>Wikipedia</strong> in your app language and English, <strong>Wikidata</strong>, <strong>DuckDuckGo Instant Answer</strong>, and <strong>Free Dictionary</strong>). Tapping a crisis helpline button only opens your phone's dialer pre-filled—it never places a call automatically.</p>
         </div>
     </div>
 
     <div class="section">
         <h2 class="section-title">Third-Party Services, Network & Analytics</h2>
         <div class="section-content">
-            <p>OpenJot uses <strong>zero</strong> third-party analytics SDKs, ad networks, or crash-tracking telemetry. Network access is used solely when you open map views or place search (OpenStreetMap), download an optional OpenReflect model from Hugging Face, or tap an external link.</p>
+            <p>OpenJot uses <strong>zero</strong> third-party analytics SDKs, ad networks, or crash-tracking telemetry. Network access is used solely when you open map views or place search (OpenStreetMap), download an optional OpenReflect model from Hugging Face, enable optional term-only topic context (Wikipedia, Wikidata, DuckDuckGo Instant Answer, Free Dictionary), or tap an external link.</p>
         </div>
     </div>
 

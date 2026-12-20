@@ -341,16 +341,16 @@ void main() {
           .toList();
       expect(t1Events.last, isA<ReflectReplyEvent>());
       expect(engine.configs.single.maxTokens, 72);
-      expect(engine.configs.single.temperature, 0.40);
-      expect(engine.configs.single.topP, 0.90);
-      expect(engine.configs.single.minP, 0.10);
+      expect(engine.configs.single.temperature, 0.65);
+      expect(engine.configs.single.topP, 0.92);
+      expect(engine.configs.single.minP, 0.05);
       expect(engine.configs.single.repeatLastN, 64);
       expect(engine.configs.single.frequencyPenalty, 0.0);
-      expect(engine.configs.single.presencePenalty, 0.0);
+      expect(engine.configs.single.presencePenalty, 0.10);
       expect(engine.calls.single.first.content, contains('ACTIVE MODE: text'));
       expect(engine.calls.single[1].content, 'Hello');
-      expect(engine.calls.single[1].content, isNot(contains('[Context:')));
-      expect(engine.calls.single[1].content, isNot(contains('[Clock:')));
+      expect(engine.calls.single.first.content, isNot(contains('Local date:')));
+      expect(engine.calls.single.first.content, isNot(contains('Local clock:')));
 
       final history = <ReflectChatMessage>[
         ReflectChatMessage(id: 'u1', role: ReflectRole.user, text: 'Hello', createdAt: sessionCreated),
@@ -360,8 +360,9 @@ void main() {
           .run(history: history, userText: 'What time is it?', mode: ReflectMode.text)
           .toList();
       expect(engine.calls[1][1].content, 'Hello');
-      expect(engine.calls[1].last.content, contains('[Local date: Monday, Dec 14, 2026 | Afternoon | India]'));
-      expect(engine.calls[1].last.content, contains('[Clock: 7:42 PM]'));
+      expect(engine.calls[1].last.content, 'What time is it?');
+      expect(engine.calls[1].first.content, contains('Local date: Monday, Dec 14, 2026 | Afternoon | India'));
+      expect(engine.calls[1].first.content, contains('Local clock: 7:42 PM'));
 
       final weatherEvents = await pipeline
           .run(history: history, userText: "Today's weather in Bengaluru?", mode: ReflectMode.text)
@@ -375,8 +376,9 @@ void main() {
       await pipeline
           .run(history: history, userText: 'I read the latest news about layoffs and feel anxious', mode: ReflectMode.text)
           .toList();
-      expect(engine.calls[2].last.content, contains('offline with no internet'));
-      expect(engine.calls[2].last.content, isNot(contains('[Clock:')));
+      expect(engine.calls[2].last.content, 'I read the latest news about layoffs and feel anxious');
+      expect(engine.calls[2].first.content, contains('offline with no internet'));
+      expect(engine.calls[2].first.content, isNot(contains('Local clock:')));
     });
 
     test('strips over-friendly emojis/closings and injects relevant journal notes only on topic', () async {
@@ -415,8 +417,9 @@ void main() {
             mode: ReflectMode.text,
           )
           .toList();
-      expect(engine.calls[1].last.content, contains('The user wrote:'));
-      expect(engine.calls[1].last.content, contains('pre-demo checklist with Rohan'));
+      expect(engine.calls[1].last.content, 'Check my journal notes about the demo.');
+      expect(engine.calls[1].first.content, contains('The user wrote:'));
+      expect(engine.calls[1].first.content, contains('pre-demo checklist with Rohan'));
       expect(
         (e2.last as ReflectReplyEvent).text,
         'Good. Sounds like the pre-demo checklist kept things steadier.',
@@ -433,35 +436,37 @@ void main() {
       engine.modelFamily = 'Qwen3.5';
       final pipeline = ReflectPipeline(engine, compactPrompt: true);
 
-      // Single Indian tag stays English with safe 0.25 presencePenalty and 64-token lookback.
+      // Single Indian tag stays English with safe 0.40 presencePenalty and 64-token lookback.
       await pipeline
           .run(history: const <ReflectChatMessage>[], userText: 'Rough meeting today, yaar', mode: ReflectMode.text)
           .toList();
-      expect(engine.configs[0].presencePenalty, 0.25);
+      expect(engine.configs[0].presencePenalty, 0.40);
       expect(engine.configs[0].frequencyPenalty, 0.0);
       expect(engine.configs[0].repeatLastN, 64);
-      expect(engine.calls[0].last.content, isNot(contains('[Style:')));
+      expect(engine.calls[0].first.content, isNot(contains('Language style:')));
 
-      // True Hinglish gets Latin style cue and lowered 0.20 presencePenalty.
+      // True Hinglish gets Latin style cue in system tail and 0.35 presencePenalty.
       await pipeline
           .run(history: const <ReflectChatMessage>[], userText: 'Aaj bahut relief lag raha hai yaar!', mode: ReflectMode.text)
           .toList();
-      expect(engine.configs[1].presencePenalty, 0.20);
-      expect(engine.calls[1].last.content, contains('[Style: casual Hinglish in English letters'));
+      expect(engine.configs[1].presencePenalty, 0.35);
+      expect(engine.configs[1].repeatPenalty, 1.12);
+      expect(engine.calls[1].last.content, 'Aaj bahut relief lag raha hai yaar!');
+      expect(engine.calls[1].first.content, contains('Language style: casual Hinglish in English letters'));
 
       // True Kanglish on <4B Qwen steers toward English understanding Kanglish cleanly.
       await pipeline
           .run(history: const <ReflectChatMessage>[], userText: 'Ivattu tumba kelsa ittu macha', mode: ReflectMode.text)
           .toList();
-      expect(engine.configs[2].presencePenalty, 0.20);
-      expect(engine.calls[2].last.content, contains('[Style: casual English acknowledging their Kanglish context'));
+      expect(engine.configs[2].presencePenalty, 0.35);
+      expect(engine.calls[2].first.content, contains('Language style: casual English acknowledging their Kanglish context'));
 
       // LFM2.5 never switches into Indic cues even on Hinglish text.
       engine.modelFamily = 'LFM2.5';
       await pipeline
           .run(history: const <ReflectChatMessage>[], userText: 'Aaj mood mast hai yaar', mode: ReflectMode.text)
           .toList();
-      expect(engine.calls[3].last.content, isNot(contains('[Style:')));
+      expect(engine.calls[3].first.content, isNot(contains('Language style:')));
     });
 
     test('six sample exchange vibes pass safety, journal restraint, and guard cleanly', () async {
@@ -519,9 +524,9 @@ void main() {
             .toList();
         expect(events.last, isA<ReflectReplyEvent>(), reason: s.user);
         expect((events.last as ReflectReplyEvent).text, s.reply, reason: s.user);
-        expect(eng.calls[i].last.content, isNot(contains('OpenJot journal')), reason: s.user);
+        expect(eng.calls[i].first.content, isNot(contains('OpenJot journal')), reason: s.user);
         if (s.expectHinglishCue) {
-          expect(eng.calls[i].last.content, contains('casual Hinglish'), reason: s.user);
+          expect(eng.calls[i].first.content, contains('casual Hinglish'), reason: s.user);
         }
       }
     });
@@ -541,8 +546,9 @@ void main() {
       expect(engine.configs[0].grammar, ReflectGenerationConfig.triageGrammar);
       expect(engine.configs[0].temperature, 0.0);
       expect(engine.configs[0].isBackground, isTrue);
-      expect(engine.calls[1].last.content, contains('[Grounding:'));
-      expect(engine.calls[1].last.content, isNot(contains('doctor')));
+      expect(engine.calls[1].last.content, "My neighbors' Wi-Fi is beaming thoughts into my head");
+      expect(engine.calls[1].first.content, contains('Safety grounding:'));
+      expect(engine.calls[1].first.content, isNot(contains('doctor')));
       expect(events.last, isA<ReflectReplyEvent>());
 
       // CRISIS -> short-circuits straight to Support Card.

@@ -195,7 +195,7 @@ class ReflectJournalRetriever {
     if (snippets.isEmpty) return '';
     final clock = now ?? DateTime.now();
     final buf = StringBuffer(
-      '[Optional background from the user\'s OpenJot journal — use only if relevant to this message:\n',
+      'Relevant OpenJot journal notes (mention only if directly relevant):\n',
     );
     for (final s in snippets.take(maxEntries)) {
       final date = s.createdAt.year == clock.year
@@ -204,11 +204,10 @@ class ReflectJournalRetriever {
       final mood = s.moodLabel != null ? ' (${s.moodLabel})' : '';
       final quote = _clip(s.text.replaceAll('"', "'"), maxSnippetChars);
       final line = '- $date$mood — The user wrote: "$quote"\n';
-      if (buf.length + line.length + 1 > maxBlockChars) break;
+      if (buf.length + line.length > maxBlockChars) break;
       buf.write(line);
     }
-    buf.write(']');
-    final out = buf.toString();
+    final out = buf.toString().trimRight();
     return out.contains('The user wrote:') ? out : '';
   }
 

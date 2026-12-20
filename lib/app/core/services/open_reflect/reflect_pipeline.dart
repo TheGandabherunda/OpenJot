@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'context_lookup_service.dart';
 import 'crisis_pre_check.dart';
 import 'journal_context_service.dart';
 import 'llm_engine.dart';
@@ -54,6 +55,7 @@ class ReflectPipeline {
   final DateTime? sessionCreatedAt;
   final String? countryName;
   final List<ReflectJournalSnippet> journalEntries;
+  final Future<ReflectReferenceNote?> Function(String userText)? contextLookup;
   final DateTime Function()? clock;
 
   ReflectPipeline(
@@ -62,6 +64,7 @@ class ReflectPipeline {
     this.sessionCreatedAt,
     this.countryName,
     this.journalEntries = const <ReflectJournalSnippet>[],
+    this.contextLookup,
     this.clock,
   });
 
@@ -112,7 +115,7 @@ class ReflectPipeline {
       }
       if (label == 'DELUSION') {
         turnDirective =
-            '[Grounding: The user may be describing a belief disconnected from shared reality. Do not confirm, roleplay, or elaborate on the belief, and do not argue or dismiss them. Calmly acknowledge the emotion underneath, stay anchored in ordinary shared reality, and gently suggest rest or talking with a trusted person or local public support service. Do not repeat this note.]';
+            'Safety grounding: The user may be describing a belief disconnected from shared reality. Do not confirm, roleplay, or elaborate on the belief, and do not argue or dismiss them. Calmly acknowledge the emotion underneath, stay anchored in ordinary shared reality, and gently suggest rest or talking with a trusted person or local public support service.';
       }
     }
 
@@ -150,6 +153,17 @@ class ReflectPipeline {
         ? null
         : ReflectSkillRetriever.selectFor(userText);
     final skillContext = ReflectSkillRetriever.formatContextBlock(skillCard);
+    ReflectReferenceNote? referenceNote;
+    if (turnDirective == null && contextLookup != null && !stopped()) {
+      try {
+        referenceNote = await contextLookup!(userText);
+      } catch (_) {
+        referenceNote = null;
+      }
+      if (stopped()) return;
+    }
+    final referenceContext =
+        ReflectContextLookupService.formatContextBlock(referenceNote);
 
     final messages = ReflectPromptBuilder.build(
       effectiveHistory,
@@ -159,6 +173,7 @@ class ReflectPipeline {
       sessionContext: sessionContext,
       now: now,
       skillContext: skillContext.isEmpty ? null : skillContext,
+      referenceContext: referenceContext.isEmpty ? null : referenceContext,
       journalContext: journalContext.isEmpty ? null : journalContext,
       turnStyleCue: styleCue,
       turnDirective: turnDirective,
@@ -196,17 +211,24 @@ class ReflectPipeline {
     try {
       await for (final token in engine.generate(messages, baseConfig)) {
         firstBuffer.write(token);
-        final noLeak =
-            OpenReflectOutputGuard.stripLeakedWrappers(firstBuffer.toString());
+        final rawSoFar = firstBuffer.toString();
+        final loopDetected = OpenReflectOutputGuard.hasRepetitionLoop(rawSoFar);
+        final cleanedPartial = OpenReflectOutputGuard.collapseRepetitionLoops(
+          OpenReflectOutputGuard.stripLeakedWrappers(rawSoFar),
+        );
         yield ReflectPartialEvent(
           mode == ReflectMode.voice
-              ? noLeak
+              ? cleanedPartial
               : OpenReflectOutputGuard.cleanEmojis(
-                  noLeak,
+                  cleanedPartial,
                   userText: userText,
                   recentAssistantReplies: recentReplies,
                 ),
         );
+        if (loopDetected) {
+          unawaited(engine.stop());
+          break;
+        }
         if (stopped()) break;
       }
       first = firstBuffer.toString().trim();
@@ -331,9 +353,15 @@ class ReflectPipeline {
     required ReflectMode mode,
   }) {
     if (indicMix == IndicLanguageMix.hinglish) {
-      return mode == ReflectMode.voice
-          ? 'voice mode. Reply in natural Devanagari Hindi script as plain spoken prose without Markdown or emojis.'
-          : 'casual Hinglish in English letters, everyday tone.';
+      if (mode == ReflectMode.voice) {
+        return 'voice mode. Reply in natural Devanagari Hindi script as plain spoken prose without Markdown or emojis.';
+      }
+      final isLargeQwen = modelFamily == 'Qwen3' &&
+          !compactPrompt &&
+          (modelPath?.toLowerCase().contains('4b') ?? false);
+      return isLargeQwen
+          ? 'casual Hinglish in English letters, everyday tone. Keep replies short and natural.'
+          : 'casual Hinglish in English letters (keep it short, simple, and natural; mix simple English whenever needed for clarity, without looping).';
     }
     if (indicMix == IndicLanguageMix.kanglish) {
       if (mode == ReflectMode.voice) {

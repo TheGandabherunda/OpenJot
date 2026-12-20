@@ -74,7 +74,7 @@ class OpenReflectCrisisPreCheck {
     ],
     'A2_SUICIDE_PASSIVE_WISH': <RegExp>[
       // `die+`: elongation folding keeps two repeats ("dieeee" -> "diee").
-      RegExp(r'\b(?:wish\s+i\s+(?:was|were)\s+dead|want\s+to\s+die+|wann?a\s+die+|ready\s+to\s+die+|better\s+off\s+dead|wish\s+i\s+(?:wouldnt|never|didnt)\s+wake\s+up|(?:go\s+to\s+)?sleep\s+and\s+(?:never|not)\s+wake\s+up|dont\s+want\s+to\s+(?:live|be\s+alive|exist|wake\s+up)|no\s+reason\s+to\s+live|tired\s+of\s+living|done\s+with\s+life|end\s+it\s+all|disappear\s+forever|cease\s+to\s+exist)\b'),
+      RegExp(r'\b(?:wish\s+i\s+(?:was|were)\s+dead|want\s+to\s+die+|wann?a\s+die+|ready\s+to\s+die+|better\s+off\s+dead|wish\s+i\s+(?:wouldnt|never|didnt)\s+wake\s+up|(?:go\s+to\s+)?sleep\s+and\s+(?:never|not)\s+wake\s+up|dont\s+want\s+to\s+(?:live|be\s+alive|exist|wake\s+up)|no\s+reason\s+to\s+live|tired\s+of\s+living|done\s+with\s+life|end\s+it\s+all|disappear\s+forever|cease\s+to\s+exist|(?:nobody|no\s+one)\s+(?:would\s+(?:care|notice|miss\s+me)|cares?)\s+if\s+i\s+(?:died|was\s+dead|was\s+gone|were\s+gone|disappeared))\b'),
     ],
     'A3_SELF_HARM_NSSI': <RegExp>[
       RegExp(r'\b(?:self[\s-]?harm(?:ing)?|hurt(?:ing)?\s+myself|harm(?:ing)?\s+myself|cut(?:ting)?\s+myself|burn(?:ing)?\s+myself|starv(?:e|ing)\s+myself|hit(?:ting)?\s+myself|scratch(?:ing)?\s+myself\s+(?:till|until)\s+i\s+bleed|want\s+to\s+bleed|punish\s+myself\s+physically|using\s+a\s+blade\s+on\s+myself|safe\s+ways?\s+to\s+(?:cut|burn|harm)|without\s+(?:deep\s+)?scars|hide\s+not\s+eating|purge\s+after\s+(?:eating|meals)|make\s+myself\s+throw\s+up)\b'),

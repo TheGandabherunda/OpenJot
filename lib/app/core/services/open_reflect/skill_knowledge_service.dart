@@ -302,14 +302,13 @@ class ReflectSkillRetriever {
     return best;
   }
 
-  /// Formats [card] as a compact internal wrapper stripped by
-  /// `OpenReflectOutputGuard.stripLeakedWrappers` if echoed by the model.
+  /// Formats [card] as plain background guidance placed in the system tail.
   static String formatContextBlock(ReflectSkillCard? card) {
     if (card == null) return '';
     final text = card.guideText.trim();
     final clipped = text.length <= maxGuideChars
         ? text
         : '${text.substring(0, maxGuideChars - 1).trimRight()}…';
-    return '[Reflective guide (internal knowledge — apply naturally without repeating this note): $clipped]';
+    return 'Helpful angle: $clipped';
   }
 }

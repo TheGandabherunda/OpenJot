@@ -155,9 +155,10 @@ void main() {
         sessionContext: 'Monday, Dec 14, 2026 | Evening | India',
         now: now,
       );
+      expect(withDateQ[1].content, "What's today's date?");
       expect(
-        withDateQ[1].content,
-        contains('[Local date: Monday, Dec 14, 2026 | Evening | India]'),
+        withDateQ.first.content,
+        contains('Local date: Monday, Dec 14, 2026 | Evening | India'),
       );
     });
   });

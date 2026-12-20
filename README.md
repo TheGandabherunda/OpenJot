@@ -70,7 +70,7 @@ OpenJot enforces a **strict no-data-collection policy**:
 
 - Your journal entries, media attachments, encryption keys, and preferences remain **exclusively on your device**.
 - No user accounts, cloud sync servers, analytics SDKs, or ad trackers.
-- Network access is used solely when you open map views/place search (OpenStreetMap) or opt in to download a local OpenReflect model from Hugging Face.
+- Network access is used solely when you open map views/place search (OpenStreetMap), opt in to download a local OpenReflect model from Hugging Face, or manually enable optional term-only topic context (Wikipedia, Wikidata, DuckDuckGo Instant Answer, Free Dictionary).
 - Read the full [Privacy Policy](docs/privacy_policy.html).
 
 ---

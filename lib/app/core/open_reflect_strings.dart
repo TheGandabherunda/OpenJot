@@ -19,6 +19,9 @@ class ReflectStrings {
   static const String temporaryChat = 'Temporary chat';
   static const String temporaryChatBadge = 'Temporary — not saved';
   static const String autoSpeak = 'Read replies aloud';
+  static const String contextLookupTitle = 'Online topic context';
+  static const String contextLookupSubtitle =
+      'Optional lookup for unfamiliar terms or festivals across all languages via Wikipedia, Wikidata, DuckDuckGo Instant Answer, and Free Dictionary. Sends only a short 1–3 word topic phrase—never your chat or journal text.';
   static const String getSupport = 'Get support';
 
   // Chat
@@ -248,6 +251,8 @@ class ReflectStrings {
     reflectSettings,
     moodOrganization,
     moodOrganizationSubtitle,
+    contextLookupTitle,
+    contextLookupSubtitle,
     defaultTemporary,
     autoDeleteChats,
     after30Days,

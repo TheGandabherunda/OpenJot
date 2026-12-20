@@ -233,6 +233,8 @@ void main() {
     await settle(tester);
 
     final row = find.text(ReflectStrings.trustedContact);
+    await tester.ensureVisible(row);
+    await settle(tester);
     await tester.tap(row);
     await settle(tester);
 

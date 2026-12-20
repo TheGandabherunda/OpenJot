@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/models/reflect_chat.dart';
 import '../../../core/open_reflect_strings.dart';
 import '../../../core/services/open_reflect/chat_title_generator.dart';
+import '../../../core/services/open_reflect/context_lookup_service.dart';
 import '../../../core/services/open_reflect/crisis_pre_check.dart';
 import '../../../core/services/open_reflect/inference_guard.dart';
 import '../../../core/services/open_reflect/journal_context_service.dart';
@@ -41,6 +42,9 @@ class OpenReflectController extends GetxController {
   /// Optional snapshot of non-draft journal snippets for relevance-gated retrieval.
   final List<ReflectJournalSnippet> Function()? journalEntries;
 
+  /// Optional opt-in term-only factual context lookup (OFF by default).
+  final Future<ReflectReferenceNote?> Function(String userText)? contextLookup;
+
   /// Called after a persistent chat gains a turn (mood classifier hook).
   final void Function(ReflectChatSession session)? onPersistentTurn;
 
@@ -57,6 +61,7 @@ class OpenReflectController extends GetxController {
     this.prepareModel,
     this.countryName,
     this.journalEntries,
+    this.contextLookup,
     this.onPersistentTurn,
     this.onReplyFinished,
   });
@@ -216,6 +221,7 @@ class OpenReflectController extends GetxController {
         sessionCreatedAt: currentSession.createdAt,
         countryName: countryName?.call(),
         journalEntries: journalEntries?.call() ?? const <ReflectJournalSnippet>[],
+        contextLookup: contextLookup,
       );
       await for (final event in pipeline.run(
         history: history,

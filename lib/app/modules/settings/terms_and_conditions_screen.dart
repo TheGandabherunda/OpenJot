@@ -103,7 +103,7 @@ class TermsAndConditionsScreen extends StatelessWidget {
           icon: Icons.assistant_outlined,
           title: 'OpenReflect (Beta) & Safety Boundaries',
           body:
-              'OpenReflect is an optional, offline AI reflective journaling guide—not a human, licensed professional, medical advice, or emergency service. Generated replies can be imperfect or inaccurate. In a crisis or urgent emergency, please contact a trusted person, local helpline, or emergency services directly. Core journaling works fully without enabling OpenReflect.',
+              'OpenReflect is an optional, offline AI reflective journaling guide—not a human, licensed professional, medical advice, or emergency service. Generated replies can be imperfect or inaccurate. Optional online topic context (Wikipedia, Wikidata, DuckDuckGo Instant Answer, Free Dictionary) is off by default and sends only a short neutral topic phrase when enabled. In a crisis or urgent emergency, please contact a trusted person, local helpline, or emergency services directly. Core journaling works fully without enabling OpenReflect.',
         ),
         SizedBox(height: 14.h),
         SettingsInfoCard(

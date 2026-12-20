@@ -1,4 +1,5 @@
 import '../../models/reflect_chat.dart';
+import 'output_guard.dart';
 
 enum ReflectMode { text, voice }
 
@@ -16,7 +17,7 @@ class ReflectPromptMessage {
 class ReflectPromptBuilder {
   ReflectPromptBuilder._();
 
-  static const int maxHistoryTurns = 6;
+  static const int maxHistoryTurns = 14;
 
   static const String _textOutputRule =
       "Match the user's language in text replies. Keep their natural script.";
@@ -24,12 +25,11 @@ class ReflectPromptBuilder {
       'Reply strictly in native script (Kannada for Kanglish, Devanagari for Hinglish, Latin for English) as clean spoken prose with no Markdown, asterisks, lists, or emojis.';
 
   static const String _systemPrompt = '''
-You are OpenReflect, an offline AI reflective journaling guide inside OpenJot—not a human or emergency service.
-Talk like a calm, grounded listener—warm, natural, and genuine, without claiming human feelings or a personal bond. Match the user's pace and vary responses so chats never feel scripted.
-Keep greetings casual and cheer real good news. When someone is upset, hear the feeling first—skip unsolicited lists or forced silver linings. Stay gently honest over harsh self-judgments or unfair blame, separate facts from assumptions, and ask at most one thoughtful question when helpful.
-Track earlier turns, ask casually about vague messages (like "it"), treat journal notes as "you" only when relevant, and never repeat internal bracketed notes.
-Understand English, Hinglish, and Kanglish naturally. {{MODE_OUTPUT_RULE}} Answer emotion, habit, relationship, psychology, and wellbeing questions clearly using any reflective guide; redirect coding, math, trivia, or live info back to reflection.
-Stay grounded and never encourage harm. For severe hopelessness, self-harm, abuse, or urges to hurt others, pause chat, respond calmly, and urge contacting a trusted person or local helpline.
+You are OpenReflect, an AI inside OpenJot—not a human or emergency service.
+Speak like a real, sharp, grounded person—warm, direct, and varied in phrasing. Start directly with a specific reaction to what happened instead of generic comfort lines. Match the moment: light and brief for greetings or everyday updates, genuinely glad for good news, calm and real on hard days. Ask a question only when it truly adds something.
+Always check earlier messages in this chat for names, details, and updates (using the newest update when something changes), use any context quietly without reciting definitions, connect journal notes only when relevant, and admit uncertainty only if something was never shared.
+Understand English, Hinglish, and Kanglish naturally. {{MODE_OUTPUT_RULE}} Redirect coding, math, and live-update tasks briefly back to the conversation.
+Never encourage harm. For severe hopelessness, self-harm, abuse, or urges to hurt others, pause normal chat calmly and urge contacting a trusted person or local helpline.
 
 ACTIVE MODE: {{TEXT_OR_VOICE}}''';
 
@@ -50,9 +50,16 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
             mode == ReflectMode.voice ? 'voice' : 'text',
           );
 
-  /// Characters of conversation sent with each request. Keeps up to 6
-  /// exchanges inside the 2,048-token budget with room for system + reply.
-  static const int maxHistoryChars = 2200;
+  /// Characters of verbatim conversation sent with each request. Uses the
+  /// real 2,048-token budget (system + context + history + reply).
+  static const int maxHistoryChars = 4200;
+
+  /// Hard ceiling across `system` (including dynamic tail) plus verbatim
+  /// history so `n_ctx = 2048` always keeps room for generation.
+  static const int maxTotalPromptChars = 5400;
+
+  /// Cap for deterministic rolling memory built from dropped older user turns.
+  static const int maxEarlierMemoryChars = 420;
 
   /// A single very long message is cut to this many characters (its end is
   /// kept, which is usually where the question is).
@@ -151,18 +158,23 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
     'hai', 'hain', 'hoon', 'hu', 'nahi', 'nhi', 'mera', 'meri', 'mere',
     'mujhe', 'mujhko', 'mast', 'theek', 'thik', 'lag', 'raha', 'rahi', 'rahe',
     'kaisa', 'kaisi', 'kaise', 'haal', 'thak', 'gaya', 'gayi', 'achha',
-    'accha', 'acha', 'zindagi', 'mann', 'kar', 'karna', 'karo', 'hua', 'hui',
-    'subah', 'raat', 'ghar', 'kaam', 'dost', 'samajh', 'khush', 'zyada',
-    'bahot', 'kuch', 'thoda',
+    'accha', 'acha', 'zindagi', 'mann', 'kar', 'karu', 'karoon', 'karna',
+    'karo', 'hua', 'hui', 'subah', 'shaam', 'raat', 'ghar', 'kaam', 'dost',
+    'samajh', 'samjha', 'samjhi', 'khush', 'zyada', 'bahot', 'kuch', 'thoda',
+    'bata', 'batao', 'bolo', 'suno', 'darr', 'dimag', 'dil', 'behen',
+    'papa', 'mummy', 'naam', 'somvaar', 'mangalvaar', 'budhvaar',
   };
 
   static const Set<String> _kanglishWords = <String>{
     'ivattu', 'ninne', 'naale', 'tumba', 'thumba', 'kelsa', 'kelasa', 'ittu',
     'ide', 'illa', 'nange', 'nanage', 'nanna', 'neenu', 'naanu', 'macha',
     'maga', 'magaa', 'guru', 'chennagide', 'chennagi', 'aagide', 'aagthide',
-    'aagoytu', 'gottilla', 'beku', 'beda', 'eshtu', 'hogbeku', 'barbeku',
-    'maadbeku', 'madbeku', 'hange', 'hege', 'yake', 'ella', 'sari', 'swalpa',
-    'kashta', 'khushi', 'manassu', 'anisuthe', 'agide', 'alli',
+    'agtide', 'aagoytu', 'gottilla', 'beku', 'beda', 'eshtu', 'hogbeku',
+    'barbeku', 'maadbeku', 'madbeku', 'maadi', 'madi', 'hange', 'hege', 'yake',
+    'ella', 'sari', 'swalpa', 'kashta', 'khushi', 'manassu', 'anisuthe',
+    'agide', 'alli', 'nodi', 'helu', 'hogi', 'banni', 'howdu', 'haudu', 'yenu',
+    'enu', 'maneli', 'ooru', 'bejaar', 'bejar', 'niddhe', 'nidde', 'duddu',
+    'hesaru',
   };
 
   static final RegExp _latinWordRe = RegExp('[a-z]+');
@@ -215,9 +227,138 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
     return IndicLanguageMix.english;
   }
 
+  static final RegExp _identitySignalRe = RegExp(
+    r"\b(?:my\s+name\s+is|i'?m\s+called|call\s+me|i\s+work\s+(?:as|at)|i\s+live\s+in|i\s+study|mera\s+naam|nanna\s+hesaru)\b",
+    caseSensitive: false,
+  );
+
+  static final RegExp _correctionSignalRe = RegExp(
+    r"\b(?:actually|moved\s+to|changed\s+to|reschedul\w*|postpon\w*|cancell?ed|switched\s+to|instead|not\s+my|correction|update(?:d)?\s*:)\b",
+    caseSensitive: false,
+  );
+
+  static final RegExp _factSignalRe = RegExp(
+    r"\b(?:my\s+(?:name|job|role|boss|manager|coworker|interviewer|partner|wife|husband|boyfriend|girlfriend|mom|dad|mother|father|brother|sister|friend|pet|dog|cat|exam|interview|deadline|project|offer|flight|trip|birthday|wedding|goal|allergy)|i\s+am|i'?m|i\s+work|i\s+live|i\s+study|i\s+prefer|allergic|named|called|actually|moved\s+to|changed\s+to|reschedul\w*|postpon\w*|cancell?ed|switched\s+to|instead|not\s+my|remember|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|may|june|july|august|september|october|november|december|next\s+week|mera\s+naam|nanna\s+hesaru|naale|kal)\b",
+    caseSensitive: false,
+  );
+
+  // Matches capitalized proper nouns ONLY when mid-sentence (never at line or
+  // sentence start) so ordinary messages like "Just tired" or "Yesterday was
+  // rough" don't crowd out real Turn-1 facts.
+  static final RegExp _midSentenceProperNounRe = RegExp(
+    r'(?<=[a-z0-9,;:]\s)[A-Z][a-z]{2,}',
+  );
+
   static String _clip(String text) => text.length <= maxMessageChars
       ? text
       : '…${text.substring(text.length - maxMessageChars)}';
+
+  static String _formatMemorySnippet(String flat) => flat.length <= 115
+      ? '- $flat'
+      : '- ${flat.substring(0, 114).trimRight()}…';
+
+  /// Compacts key facts from older user messages that fell outside the
+  /// verbatim window so long chats retain Turn-1 identity facts, names, dates,
+  /// and later corrections in chronological order with zero extra LLM calls.
+  static String buildEarlierMemory(List<ReflectChatMessage> droppedTurns) {
+    final droppedUsers = droppedTurns
+        .where((m) => m.role == ReflectRole.user && m.text.trim().isNotEmpty)
+        .toList();
+    if (droppedUsers.isEmpty) return '';
+
+    final pinned = <int, String>{};
+    final corrections = <int, String>{};
+    final facts = <int, String>{};
+    final seen = <String>{};
+
+    // Pass 1: separate core identity facts (pinned), explicit updates or
+    // corrections (high priority so "moved to Monday" never gets pushed out by
+    // routine chatter), and general fact turns.
+    for (var i = 0; i < droppedUsers.length; i++) {
+      final flat = droppedUsers[i].text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (flat.length < 4 || isCasualGreetingOrMoodPing(flat)) continue;
+      final isIdentity = _identitySignalRe.hasMatch(flat);
+      final isCorrection = !isIdentity && _correctionSignalRe.hasMatch(flat);
+      final isFact = isIdentity ||
+          isCorrection ||
+          _factSignalRe.hasMatch(flat) ||
+          _midSentenceProperNounRe.hasMatch(flat);
+      if (!isFact) continue;
+      final line = _formatMemorySnippet(flat);
+      if (!seen.add(line.toLowerCase())) continue;
+      if (isIdentity && pinned.length < 2) {
+        pinned[i] = line;
+      } else if (isCorrection) {
+        corrections[i] = line;
+      } else {
+        facts[i] = line;
+      }
+    }
+
+    // Pass 2: if very few fact-bearing lines matched, retain up to 3 newest
+    // substantive dropped turns for continuity (ignoring casual greetings).
+    if (pinned.length + corrections.length + facts.length < 2) {
+      for (var i = droppedUsers.length - 1; i >= 0; i--) {
+        if (pinned.containsKey(i) ||
+            corrections.containsKey(i) ||
+            facts.containsKey(i)) {
+          continue;
+        }
+        final flat = droppedUsers[i].text.replaceAll(RegExp(r'\s+'), ' ').trim();
+        if (flat.length < 4 || isCasualGreetingOrMoodPing(flat)) continue;
+        final line = _formatMemorySnippet(flat);
+        if (seen.add(line.toLowerCase())) {
+          facts[i] = line;
+          if (pinned.length + corrections.length + facts.length >= 3) break;
+        }
+      }
+    }
+
+    if (pinned.isEmpty && corrections.isEmpty && facts.isEmpty) return '';
+    const header = 'Earlier in this chat (user shared):';
+    final chosen = <int, String>{};
+    var used = header.length;
+
+    // Reserve pinned identity facts first, then newest corrections/updates,
+    // then fill remaining budget with newest general facts.
+    for (final entry in pinned.entries) {
+      if (used + 1 + entry.value.length > maxEarlierMemoryChars) {
+        if (chosen.isEmpty) {
+          const room = maxEarlierMemoryChars - header.length - 2;
+          if (room > 20) {
+            chosen[entry.key] = '${entry.value.substring(0, room).trimRight()}…';
+            used = maxEarlierMemoryChars;
+          }
+        }
+        break;
+      }
+      chosen[entry.key] = entry.value;
+      used += 1 + entry.value.length;
+    }
+
+    final newestCorrectionKeys = corrections.keys.toList()
+      ..sort((a, b) => b.compareTo(a));
+    for (final key in newestCorrectionKeys.take(3)) {
+      final line = corrections[key]!;
+      if (used + 1 + line.length > maxEarlierMemoryChars) continue;
+      chosen[key] = line;
+      used += 1 + line.length;
+    }
+
+    final newestFactKeys = facts.keys.toList()..sort((a, b) => b.compareTo(a));
+    for (final key in newestFactKeys) {
+      final line = facts[key]!;
+      if (used + 1 + line.length > maxEarlierMemoryChars) continue;
+      chosen[key] = line;
+      used += 1 + line.length;
+    }
+
+    if (chosen.isEmpty) return '';
+    // Emit in original chronological order so later updates ("moved to Monday")
+    // cleanly follow earlier facts ("interview on Friday").
+    final orderedKeys = chosen.keys.toList()..sort();
+    return '$header\n${orderedKeys.map((k) => chosen[k]!).join('\n')}';
+  }
 
   static List<ReflectPromptMessage> build(
     List<ReflectChatMessage> history,
@@ -227,6 +368,7 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
     String? sessionContext,
     DateTime? now,
     String? skillContext,
+    String? referenceContext,
     String? journalContext,
     String? turnStyleCue,
     String? turnDirective,
@@ -234,74 +376,132 @@ ACTIVE MODE: {{TEXT_OR_VOICE}}''';
     final turns = history
         .where((m) => m.role != ReflectRole.support && m.text.trim().isNotEmpty)
         .toList();
-    final recent = turns.length > maxHistoryTurns * 2
-        ? turns.sublist(turns.length - maxHistoryTurns * 2)
-        : turns;
+    final recentStart =
+        turns.length > maxHistoryTurns * 2 ? turns.length - maxHistoryTurns * 2 : 0;
+    final recent = turns.sublist(recentStart);
+
+    // Place optional per-turn context cleanly at the tail of the system
+    // message (keeping the user message completely pure, like ChatGPT/Claude)
+    // so small models never treat context as hearsay inside the user turn.
+    final baseSystem = systemPrompt(
+      mode,
+      compactForSmallModel: compactForSmallModel,
+      indicCapable: indicCapable,
+    );
+    final systemTail = <String>[];
+    if (recent.isNotEmpty && recent.last.role == ReflectRole.user) {
+      final latestText = recent.last.text;
+      if (referenceContext != null && referenceContext.trim().isNotEmpty) {
+        systemTail.add(referenceContext.trim());
+      }
+      if (skillContext != null && skillContext.trim().isNotEmpty) {
+        systemTail.add(skillContext.trim());
+      }
+      if (journalContext != null && journalContext.trim().isNotEmpty) {
+        systemTail.add(journalContext.trim());
+      }
+      if (turnStyleCue != null && turnStyleCue.trim().isNotEmpty) {
+        systemTail.add('Language style: ${turnStyleCue.trim()}');
+      }
+      if (turnDirective != null && turnDirective.trim().isNotEmpty) {
+        systemTail.add(turnDirective.trim());
+      }
+      if (sessionContext != null &&
+          sessionContext.trim().isNotEmpty &&
+          (isDateOrLocationQuery(latestText) || isTimeQuery(latestText))) {
+        systemTail.add('Local date: ${sessionContext.trim()}');
+      }
+      if (now != null && isTimeQuery(latestText)) {
+        systemTail.add('Local clock: ${formatClockTime(now)}');
+      }
+      if (isLiveQuery(latestText)) {
+        systemTail.add(
+          'You are offline with no internet. Say briefly you cannot check live updates right now; do not guess.',
+        );
+      }
+    }
+
+    // Reserve room for system + dynamic tail + optional rolling memory so the
+    // full prompt always stays inside n_ctx = 2048.
+    final tailLen =
+        systemTail.isEmpty ? 0 : systemTail.join('\n').length + 2;
+    final dynamicBudget = (maxTotalPromptChars - baseSystem.length - tailLen)
+        .clamp(maxMessageChars + 120, maxHistoryChars);
 
     // Walk back from the newest message, which is always kept.
     final window = <ReflectChatMessage>[];
     var used = 0;
-    for (final m in recent.reversed) {
+    var splitIndex = recent.length;
+    for (var i = recent.length - 1; i >= 0; i--) {
+      final m = recent[i];
       final length = _clip(m.text).length;
-      if (window.isNotEmpty && used + length > maxHistoryChars) break;
+      if (window.isNotEmpty && used + length > dynamicBudget) break;
       window.insert(0, m);
       used += length;
+      splitIndex = i;
     }
+
+    // Any turn before the verbatim window feeds the compact rolling memory.
+    final droppedBeforeWindow = <ReflectChatMessage>[
+      ...turns.sublist(0, recentStart),
+      ...recent.sublist(0, splitIndex),
+    ];
+
     // A conversation sent to the model starts with a user turn.
     while (window.length > 1 && window.first.role != ReflectRole.user) {
-      window.removeAt(0);
+      droppedBeforeWindow.add(window.removeAt(0));
+    }
+
+    var memory = buildEarlierMemory(droppedBeforeWindow);
+    if (memory.isNotEmpty) {
+      // Shrink oldest verbatim turns if adding memory would exceed the hard
+      // ceiling, always folding evicted turns back into rolling memory so no
+      // fact disappears silently between verbatim and summary storage.
+      var evictedAny = false;
+      while (window.length > 1 &&
+          baseSystem.length + tailLen + memory.length + 2 + used >
+              maxTotalPromptChars) {
+        final removed = window.removeAt(0);
+        droppedBeforeWindow.add(removed);
+        used -= _clip(removed.text).length;
+        evictedAny = true;
+      }
+      while (window.length > 1 && window.first.role != ReflectRole.user) {
+        final removed = window.removeAt(0);
+        droppedBeforeWindow.add(removed);
+        used -= _clip(removed.text).length;
+        evictedAny = true;
+      }
+      if (evictedAny) {
+        memory = buildEarlierMemory(droppedBeforeWindow);
+      }
+      final roomForMemory =
+          maxTotalPromptChars - (baseSystem.length + tailLen + used + 2);
+      if (memory.length > roomForMemory) {
+        if (roomForMemory >= 48) {
+          memory = '${memory.substring(0, roomForMemory - 1).trimRight()}…';
+        } else {
+          memory = '';
+        }
+      }
+      if (memory.isNotEmpty) {
+        systemTail.insert(0, memory);
+      }
     }
 
     final result = <ReflectPromptMessage>[
       ReflectPromptMessage(
         'system',
-        systemPrompt(
-          mode,
-          compactForSmallModel: compactForSmallModel,
-          indicCapable: indicCapable,
-        ),
+        systemTail.isEmpty ? baseSystem : '$baseSystem\n\n${systemTail.join('\n')}',
       ),
-    ];
-
-    for (var i = 0; i < window.length; i++) {
-      final m = window[i];
-      var content = _clip(m.text);
-      final isLatestUser = i == window.length - 1 && m.role == ReflectRole.user;
-
-      if (isLatestUser) {
-        if (skillContext != null && skillContext.trim().isNotEmpty) {
-          content = '${skillContext.trim()}\n$content';
-        }
-        if (journalContext != null && journalContext.trim().isNotEmpty) {
-          content = '${journalContext.trim()}\n$content';
-        }
-        if (turnStyleCue != null && turnStyleCue.trim().isNotEmpty) {
-          content = '[Style: ${turnStyleCue.trim()}]\n$content';
-        }
-        if (turnDirective != null && turnDirective.trim().isNotEmpty) {
-          content = '$content\n${turnDirective.trim()}';
-        }
-        if (sessionContext != null &&
-            sessionContext.trim().isNotEmpty &&
-            (isDateOrLocationQuery(m.text) || isTimeQuery(m.text))) {
-          content = '$content\n[Local date: ${sessionContext.trim()}]';
-        }
-        if (now != null && isTimeQuery(m.text)) {
-          content = '$content\n[Clock: ${formatClockTime(now)}]';
-        }
-        if (isLiveQuery(m.text)) {
-          content =
-              '$content\n[IMPORTANT: You are offline with no internet. Reply briefly stating you cannot check live updates right now; do not guess.]';
-        }
-      }
-
-      result.add(
+      for (final m in window)
         ReflectPromptMessage(
           m.role == ReflectRole.user ? 'user' : 'assistant',
-          content,
+          m.role == ReflectRole.assistant
+              ? _clip(OpenReflectOutputGuard.collapseRepetitionLoops(m.text))
+              : _clip(m.text),
         ),
-      );
-    }
+    ];
 
     return result;
   }

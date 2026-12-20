@@ -56,7 +56,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           icon: Icons.assistant_outlined,
           title: 'OpenReflect (Beta) — On-Device AI',
           body:
-              'OpenReflect is optional and off by default. Chat messages and any relevant journal excerpts stay strictly on your device—no text is sent to cloud AI servers, and temporary chats are never saved. If you choose to download a language model, OpenJot connects directly to Hugging Face over HTTPS and verifies its SHA-256 checksum before use. Optional text-to-speech uses your phone\'s TTS engine, and tapping a crisis support line only opens your dialer without auto-calling.',
+              'OpenReflect is optional and off by default. Chat messages and any relevant journal excerpts stay strictly on your device—no text is sent to cloud AI servers, and temporary chats are never saved. If you choose to download a language model, OpenJot connects directly to Hugging Face over HTTPS and verifies its SHA-256 checksum before use. An optional "Online topic context" toggle (off by default) lets OpenReflect look up unfamiliar terms or festivals across languages via Wikipedia, Wikidata, DuckDuckGo Instant Answer, and Free Dictionary using only a short 1–3 word neutral topic phrase—never your full chat or journal text. Optional text-to-speech uses your phone\'s TTS engine, and tapping a crisis support line only opens your dialer without auto-calling.',
         ),
         SizedBox(height: 14.h),
         SettingsInfoCard(
@@ -64,7 +64,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
           icon: Icons.analytics_outlined,
           title: 'Analytics & Network Usage',
           body:
-              'OpenJot integrates zero analytics SDKs, ad networks, or crash-tracking telemetry. Network access is used solely when you open map views/place search (OpenStreetMap), download an optional OpenReflect model from Hugging Face, or open an external link yourself.',
+              'OpenJot integrates zero analytics SDKs, ad networks, or crash-tracking telemetry. Network access is used solely when you open map views/place search (OpenStreetMap), download an optional OpenReflect model from Hugging Face, enable optional term-only topic context inside OpenReflect (Wikipedia, Wikidata, DuckDuckGo Instant Answer, Free Dictionary), or open an external link yourself.',
         ),
         SizedBox(height: 14.h),
         SettingsInfoCard(

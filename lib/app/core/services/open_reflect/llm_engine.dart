@@ -80,27 +80,30 @@ class ReflectGenerationConfig {
     switch (modelFamily) {
       case 'LFM2.5':
         return ReflectGenerationConfig(
-          temperature: 0.40,
-          topP: 0.90,
+          temperature: 0.65,
+          topP: 0.92,
           topK: 50,
-          minP: 0.10,
-          repeatPenalty: 1.05,
+          minP: 0.05,
+          repeatPenalty: 1.08,
           frequencyPenalty: 0.0,
-          presencePenalty: 0.0,
+          presencePenalty: 0.10,
           repeatLastN: 64,
           maxTokens: maxTokens,
         );
       case 'Qwen3.5':
       case 'Qwen3':
+        // Keep sampling warm enough to avoid degenerate repetition loops on
+        // Romanized Indic turns while nudging repeatPenalty up on code-mixed
+        // text so 1.7B weights don't echo phrases endlessly.
         return ReflectGenerationConfig(
-          temperature: 0.78,
-          topP: 0.88,
-          topK: 30,
-          minP: 0.02,
-          repeatPenalty: 1.0,
+          temperature: isCodeMixedIndic ? 0.68 : 0.76,
+          topP: isCodeMixedIndic ? 0.85 : 0.90,
+          topK: isCodeMixedIndic ? 30 : 40,
+          minP: isCodeMixedIndic ? 0.05 : 0.03,
+          repeatPenalty: isCodeMixedIndic ? 1.12 : 1.05,
           frequencyPenalty: 0.0,
-          presencePenalty: isCodeMixedIndic ? 0.20 : 0.25,
-          repeatLastN: 64,
+          presencePenalty: isCodeMixedIndic ? 0.35 : 0.40,
+          repeatLastN: isCodeMixedIndic ? 96 : 64,
           maxTokens: maxTokens,
         );
       default:

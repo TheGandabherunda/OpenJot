@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import '../../core/models/reflect_chat.dart';
 import '../../core/services/hive_service.dart';
 import '../../core/services/open_reflect/chat_title_generator.dart';
+import '../../core/services/open_reflect/context_lookup_service.dart';
 import '../../core/services/open_reflect/journal_context_service.dart';
 import '../../core/services/open_reflect/llama_engine.dart';
 import '../../core/services/open_reflect/llm_engine.dart';
@@ -14,6 +15,7 @@ import '../../core/services/open_reflect/mood_classifier.dart';
 import '../../core/services/open_reflect/reflect_chat_repository.dart';
 import '../../core/services/open_reflect/speech_service.dart';
 import '../../core/services/open_reflect/tts_service.dart';
+import '../../core/translations/app_translations.dart';
 import 'controllers/chat_history_controller.dart';
 import 'controllers/model_manager_controller.dart';
 import 'controllers/open_reflect_controller.dart';
@@ -82,6 +84,7 @@ class OpenReflectBinding {
       );
     }
     final settings = Get.find<ReflectSettingsController>();
+    final contextLookupService = ReflectContextLookupService();
 
     if (!Get.isRegistered<OpenReflectController>()) {
       Get.put<OpenReflectController>(
@@ -98,6 +101,17 @@ class OpenReflectBinding {
           journalEntries: () => hive.isJournalsBoxOpen
               ? ReflectJournalRetriever.fromEntries(hive.journalsBox.values)
               : const <ReflectJournalSnippet>[],
+          contextLookup: (userText) => hive.openReflectContextLookup
+              ? contextLookupService.lookupForMessage(
+                  userText,
+                  langCode: AppTranslations.resolveLocale(hive.localeCode)
+                      .languageCode,
+                  useWikipedia: hive.openReflectLookupWikipedia,
+                  useWikidata: hive.openReflectLookupWikidata,
+                  useDuckDuckGo: hive.openReflectLookupDuckDuckGo,
+                  useDictionary: hive.openReflectLookupDictionary,
+                )
+              : Future<ReflectReferenceNote?>.value(null),
           onReplyFinished: (session, {required temporary}) => unawaited(
             _enqueueAfterTurn(session, temporary, engine, repository, history),
           ),

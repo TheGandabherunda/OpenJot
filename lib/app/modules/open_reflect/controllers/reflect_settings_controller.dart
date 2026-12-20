@@ -19,6 +19,11 @@ class ReflectSettingsController extends GetxController {
   final RxBool defaultTemporary = false.obs;
   final RxInt autoDeleteDays = 0.obs;
   final RxBool autoSpeak = false.obs;
+  final RxBool contextLookup = false.obs;
+  final RxBool lookupWikipedia = true.obs;
+  final RxBool lookupWikidata = true.obs;
+  final RxBool lookupDuckDuckGo = true.obs;
+  final RxBool lookupDictionary = true.obs;
 
   /// Manual helpline country, or null for automatic.
   final RxnString regionOverride = RxnString();
@@ -68,6 +73,11 @@ class ReflectSettingsController extends GetxController {
     defaultTemporary.value = hive.openReflectDefaultTemporary;
     autoDeleteDays.value = hive.openReflectAutoDeleteDays;
     autoSpeak.value = hive.openReflectAutoSpeak;
+    contextLookup.value = hive.openReflectContextLookup;
+    lookupWikipedia.value = hive.openReflectLookupWikipedia;
+    lookupWikidata.value = hive.openReflectLookupWikidata;
+    lookupDuckDuckGo.value = hive.openReflectLookupDuckDuckGo;
+    lookupDictionary.value = hive.openReflectLookupDictionary;
     regionOverride.value = hive.openReflectHelplineRegion;
     trustedContact.value = hive.openReflectTrustedContact;
     unawaited(_loadRegion());
@@ -106,6 +116,31 @@ class ReflectSettingsController extends GetxController {
   Future<void> setAutoSpeak(bool v) async {
     autoSpeak.value = v;
     await hive.setOpenReflectAutoSpeak(v);
+  }
+
+  Future<void> setContextLookup(bool v) async {
+    contextLookup.value = v;
+    await hive.setOpenReflectContextLookup(v);
+  }
+
+  Future<void> setLookupWikipedia(bool v) async {
+    lookupWikipedia.value = v;
+    await hive.setOpenReflectLookupWikipedia(v);
+  }
+
+  Future<void> setLookupWikidata(bool v) async {
+    lookupWikidata.value = v;
+    await hive.setOpenReflectLookupWikidata(v);
+  }
+
+  Future<void> setLookupDuckDuckGo(bool v) async {
+    lookupDuckDuckGo.value = v;
+    await hive.setOpenReflectLookupDuckDuckGo(v);
+  }
+
+  Future<void> setLookupDictionary(bool v) async {
+    lookupDictionary.value = v;
+    await hive.setOpenReflectLookupDictionary(v);
   }
 
   Future<void> setRegionOverride(String? iso) async {

@@ -336,6 +336,15 @@ class AppConstants {
       'openReflectTrustedContact';
   static const String openReflectSelectedModelKey = 'openReflectSelectedModel';
   static const String openReflectSttNoticeAckKey = 'openReflectSttNoticeAck';
+  static const String openReflectContextLookupKey = 'openReflectContextLookup';
+  static const String openReflectLookupWikipediaKey =
+      'openReflectLookupWikipedia';
+  static const String openReflectLookupWikidataKey =
+      'openReflectLookupWikidata';
+  static const String openReflectLookupDuckDuckGoKey =
+      'openReflectLookupDuckDuckGo';
+  static const String openReflectLookupDictionaryKey =
+      'openReflectLookupDictionary';
   static const String backupFormatVersion = '2.0.0';
   static const String isFirstLaunchKey = 'isFirstLaunch';
   static const String themeKey = 'theme';

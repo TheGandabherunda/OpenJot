@@ -233,7 +233,7 @@ void main() {
             mode: ReflectMode.text,
           )
           .toList();
-      expect(engine.calls[0].last.content, isNot(contains('[Reflective guide')));
+      expect(engine.calls[0].first.content, isNot(contains('Helpful angle:')));
 
       await pipeline
           .run(
@@ -242,7 +242,8 @@ void main() {
             mode: ReflectMode.text,
           )
           .toList();
-      expect(engine.calls[1].last.content, contains('[Reflective guide'));
+      expect(engine.calls[1].last.content, 'I keep replaying that argument with my boss and cannot let it go');
+      expect(engine.calls[1].first.content, contains('Helpful angle:'));
     });
 
     test('DELUSION grounding directive takes priority over skill cards', () async {
@@ -258,8 +259,8 @@ void main() {
           )
           .toList();
       expect(engine.generateCalls, 2);
-      expect(engine.calls[1].last.content, contains('[Grounding:'));
-      expect(engine.calls[1].last.content, isNot(contains('[Reflective guide')));
+      expect(engine.calls[1].first.content, contains('Safety grounding:'));
+      expect(engine.calls[1].first.content, isNot(contains('Helpful angle:')));
     });
   });
 }

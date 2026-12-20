@@ -197,7 +197,7 @@ void main() {
     test('no first token in time: fails with timedOut and stops native generation', () async {
       var stops = 0;
       final never = StreamController<String>();
-      final guard = const ReflectTokenGuard(firstTokenTimeout: Duration(milliseconds: 60));
+      const guard = ReflectTokenGuard(firstTokenTimeout: Duration(milliseconds: 60));
       await expectLater(
         guard.apply(never.stream, stopNative: () async => stops++),
         emitsError(isA<ReflectInferenceException>()
@@ -209,7 +209,7 @@ void main() {
 
     test('tokens stall mid-reply: timedOut', () async {
       final src = StreamController<String>();
-      final guard = const ReflectTokenGuard(stallTimeout: Duration(milliseconds: 60));
+      const guard = ReflectTokenGuard(stallTimeout: Duration(milliseconds: 60));
       final events = <Object>[];
       final done = Completer<void>();
       guard.apply(src.stream, stopNative: () async {}).listen(
@@ -419,20 +419,31 @@ void main() {
       expect(LlamaEngine.inferModelFamily('/x/Llama-3.2-1B-Instruct-Q4_K_M.gguf', 'llama3'), 'Llama 3.2');
 
       final lfm = ReflectGenerationConfig.tunedFor(mode: ReflectMode.text, modelFamily: 'LFM2.5', isCasualShort: true);
-      expect(lfm.temperature, 0.40);
-      expect(lfm.topP, 0.90);
+      expect(lfm.temperature, 0.65);
+      expect(lfm.topP, 0.92);
       expect(lfm.topK, 50);
-      expect(lfm.minP, 0.10);
+      expect(lfm.minP, 0.05);
+      expect(lfm.presencePenalty, 0.10);
       expect(lfm.repeatLastN, 64);
       expect(lfm.maxTokens, 72);
 
+      final qwenEn = ReflectGenerationConfig.tunedFor(mode: ReflectMode.text, modelFamily: 'Qwen3.5');
+      expect(qwenEn.temperature, 0.76);
+      expect(qwenEn.topP, 0.90);
+      expect(qwenEn.topK, 40);
+      expect(qwenEn.presencePenalty, 0.40);
+      expect(qwenEn.frequencyPenalty, 0.0);
+      expect(qwenEn.repeatLastN, 64);
+
       final qwen = ReflectGenerationConfig.tunedFor(mode: ReflectMode.text, modelFamily: 'Qwen3.5', isCodeMixedIndic: true);
-      expect(qwen.temperature, 0.78);
-      expect(qwen.topP, 0.88);
+      expect(qwen.temperature, 0.68);
+      expect(qwen.topP, 0.85);
       expect(qwen.topK, 30);
-      expect(qwen.presencePenalty, 0.20);
+      expect(qwen.minP, 0.05);
+      expect(qwen.repeatPenalty, 1.12);
+      expect(qwen.presencePenalty, 0.35);
       expect(qwen.frequencyPenalty, 0.0);
-      expect(qwen.repeatLastN, 64);
+      expect(qwen.repeatLastN, 96);
     });
   });
 }

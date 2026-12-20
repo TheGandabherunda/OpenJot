@@ -938,6 +938,33 @@ class HiveService extends GetxService {
   Future<void> setOpenReflectSttNoticeAcknowledged(bool value) =>
       settingsBox.put(AppConstants.openReflectSttNoticeAckKey, value);
 
+  /// Opt-in (OFF by default) term-only context lookup for unfamiliar
+  /// festivals, traditions, places, or topics.
+  bool get openReflectContextLookup => settingsBox
+      .get(AppConstants.openReflectContextLookupKey, defaultValue: false);
+  Future<void> setOpenReflectContextLookup(bool value) =>
+      settingsBox.put(AppConstants.openReflectContextLookupKey, value);
+
+  bool get openReflectLookupWikipedia => settingsBox
+      .get(AppConstants.openReflectLookupWikipediaKey, defaultValue: true);
+  Future<void> setOpenReflectLookupWikipedia(bool value) =>
+      settingsBox.put(AppConstants.openReflectLookupWikipediaKey, value);
+
+  bool get openReflectLookupWikidata => settingsBox
+      .get(AppConstants.openReflectLookupWikidataKey, defaultValue: true);
+  Future<void> setOpenReflectLookupWikidata(bool value) =>
+      settingsBox.put(AppConstants.openReflectLookupWikidataKey, value);
+
+  bool get openReflectLookupDuckDuckGo => settingsBox
+      .get(AppConstants.openReflectLookupDuckDuckGoKey, defaultValue: true);
+  Future<void> setOpenReflectLookupDuckDuckGo(bool value) =>
+      settingsBox.put(AppConstants.openReflectLookupDuckDuckGoKey, value);
+
+  bool get openReflectLookupDictionary => settingsBox
+      .get(AppConstants.openReflectLookupDictionaryKey, defaultValue: true);
+  Future<void> setOpenReflectLookupDictionary(bool value) =>
+      settingsBox.put(AppConstants.openReflectLookupDictionaryKey, value);
+
   bool get hideHomeStats =>
       settingsBox.get(AppConstants.hideHomeStatsKey, defaultValue: false);
   Future<void> setHideHomeStats(bool value) =>
