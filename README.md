@@ -48,18 +48,17 @@ Everything you write, attach, and record stays strictly on your device—with op
 ## Screenshots
 
 <div align="center">
-  <table>
-    <tr>
-      <td align="center"><img src="screenshots/1.png" width="230" alt="OpenJot screenshot 1" /></td>
-      <td align="center"><img src="screenshots/2.png" width="230" alt="OpenJot screenshot 2" /></td>
-      <td align="center"><img src="screenshots/3.png" width="230" alt="OpenJot screenshot 3" /></td>
-    </tr>
-    <tr>
-      <td align="center"><img src="screenshots/4.png" width="230" alt="OpenJot screenshot 4" /></td>
-      <td align="center"><img src="screenshots/5.png" width="230" alt="OpenJot screenshot 5" /></td>
-      <td align="center"><img src="screenshots/6.png" width="230" alt="OpenJot screenshot 6" /></td>
-    </tr>
-  </table>
+  <p>
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01.png" width="195" alt="OpenJot home screen" />
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02.png" width="195" alt="OpenJot insights and calendar" />
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03.png" width="195" alt="OpenReflect on-device AI chat" />
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/04.png" width="195" alt="Bloub mood selector" />
+  </p>
+  <p>
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/05.png" width="195" alt="Location tagging with OpenStreetMap" />
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/06.png" width="195" alt="Distraction-free journal editor" />
+    <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/07.png" width="195" alt="Daily reflection prompt" />
+  </p>
 </div>
 
 ---
