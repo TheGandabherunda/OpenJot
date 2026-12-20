@@ -270,13 +270,16 @@ void main() {
     expect(find.text(ReflectStrings.openModelManager), findsOneWidget);
     expect(find.byType(ReflectBreathingOrb), findsNothing);
     expect(find.byType(ReflectInputBar), findsNothing);
-    expect(find.byType(ProgressiveEdgeBlur), findsNothing);
+    final activeBlurs = find.byWidgetPredicate(
+      (w) => w is ProgressiveEdgeBlur && w.enabled,
+    );
+    expect(activeBlurs, findsNothing);
 
     // Once downloaded: input bar appears and empty state hides the choose-model button.
     markModelReady();
     await settle(tester);
     expect(find.byType(ReflectInputBar), findsOneWidget);
-    expect(find.byType(ProgressiveEdgeBlur), findsOneWidget);
+    expect(activeBlurs, findsOneWidget);
     expect(find.text(ReflectStrings.newChatGreeting), findsOneWidget);
     expect(find.text(ReflectStrings.openModelManager), findsNothing);
     expect(find.text(ReflectStrings.aiDisclosure), findsNothing);
@@ -572,6 +575,29 @@ void main() {
     await tester.tap(find.byTooltip(ReflectStrings.chatHistory));
     await settle(tester);
     expect(chat.drawerOpen.value, isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(ReflectHistoryDrawer),
+        matching: find.byWidgetPredicate(
+          (w) => w is ProgressiveEdgeBlur && w.enabled,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ReflectHistoryDrawer),
+        matching: find.byIcon(Icons.settings_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ReflectHistoryDrawer),
+        matching: find.byIcon(Icons.settings_outlined),
+      ),
+      findsNothing,
+    );
     expect(find.text('Evening reflection'), findsAtLeastNWidgets(1));
     expect(find.text('Morning clarity'), findsOneWidget);
     expect(
@@ -755,7 +781,10 @@ void main() {
     final inputShape = inputDeco.shape as OutlinedBorder;
     expect(inputShape.side, equals(BorderSide.none));
     expect(inputDeco.color!.a, closeTo(0.92, 0.02));
-    expect(find.byType(ProgressiveEdgeBlur), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is ProgressiveEdgeBlur && w.enabled),
+      findsOneWidget,
+    );
     expect(find.text(ReflectStrings.modelLoading), findsNothing);
     final models = Get.find<ModelManagerController>();
     models.loading.value = true;

@@ -693,6 +693,7 @@ class _OpenReflectSheetState extends State<OpenReflectSheet>
                         () => ReflectHistoryDrawer(
                           history: history,
                           activeChatId: chat.session.value?.id,
+                          blurEnabled: chat.drawerOpen.value,
                           onOpen: chat.openChat,
                           onSettings: () {
                             chat.drawerOpen.value = false;

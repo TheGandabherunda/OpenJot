@@ -7,6 +7,7 @@ import '../../../core/constants.dart';
 import '../../../core/models/reflect_chat.dart';
 import '../../../core/open_reflect_strings.dart';
 import '../../../core/widgets/app_alert_dialog.dart';
+import '../../../core/widgets/progressive_edge_blur.dart';
 import '../controllers/chat_history_controller.dart';
 import '../widgets/reflect_palette.dart';
 
@@ -17,6 +18,7 @@ class ReflectHistoryDrawer extends StatefulWidget {
   final String? activeChatId;
   final ValueChanged<String> onOpen;
   final VoidCallback onSettings;
+  final bool blurEnabled;
 
   const ReflectHistoryDrawer({
     super.key,
@@ -24,6 +26,7 @@ class ReflectHistoryDrawer extends StatefulWidget {
     required this.onOpen,
     required this.onSettings,
     this.activeChatId,
+    this.blurEnabled = true,
   });
 
   @override
@@ -67,6 +70,10 @@ class _ReflectHistoryDrawerState extends State<ReflectHistoryDrawer> {
     final textStyle =
         TextStyle(fontFamily: AppConstants.font, color: c.textPrimary);
     final bottomSafe = MediaQuery.viewPaddingOf(context).bottom;
+    final settingsSize = 42.w.clamp(38.0, 48.0);
+    final settingsBottom = 14.h + bottomSafe;
+    final blurHeight =
+        (settingsSize + settingsBottom + 36.h).clamp(1.0, double.infinity);
 
     return Material(
       color: c.background,
@@ -158,102 +165,126 @@ class _ReflectHistoryDrawerState extends State<ReflectHistoryDrawer> {
               }),
             ),
             Expanded(
-              child: Obx(() {
-                widget.history.chats.length; // rebuild on list changes
-                final groups = widget.history.groups();
-                return ListView(
-                  padding: EdgeInsets.fromLTRB(14.w, 4.h, 14.w, 14.h),
-                  children: [
-                    if (groups.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 14.w,
-                          vertical: 28.h,
-                        ),
-                        child: Text(
-                          (widget.history.query.value.isEmpty
-                                  ? ReflectStrings.noChatsYet
-                                  : ReflectStrings.noChatsMatch)
-                              .tr,
-                          textAlign: TextAlign.center,
-                          style: textStyle.copyWith(
-                            fontSize: 14.sp,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                      )
-                    else
-                      for (final g in groups) ...[
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(12.w, 14.h, 12.w, 6.h),
-                          child: Text(
-                            g.titleKey.tr,
-                            style: textStyle.copyWith(
-                              fontSize: 12.5.sp,
-                              fontWeight: FontWeight.w600,
-                              color: c.textSecondary,
-                            ),
-                          ),
-                        ),
-                        Material(
-                          color: c.raised,
-                          shape: SmoothRectangleBorder(
-                            borderRadius: BorderRadius.circular(16.r),
-                            smoothness: 0.8,
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (var i = 0; i < g.chats.length; i++) ...[
-                                if (i > 0)
-                                  Padding(
-                                    padding: EdgeInsetsDirectional.only(
-                                      start: 14.w,
-                                    ),
-                                    child: Container(
-                                      width: double.infinity,
-                                      height: 0.6,
-                                      color: c.divider,
-                                    ),
-                                  ),
-                                _DrawerChatRow(
-                                  title: g.chats[i].title,
-                                  selected: g.chats[i].id == widget.activeChatId,
-                                  palette: c,
-                                  onTap: () => widget.onOpen(g.chats[i].id),
-                                  onDelete: () =>
-                                      _confirmDelete(context, g.chats[i]),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                  ],
-                );
-              }),
-            ),
-            Padding(
-              padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 14.h + bottomSafe),
-              child: Row(
+              child: Stack(
                 children: [
-                  Tooltip(
-                    message: ReflectStrings.reflectSettings.tr,
-                    child: Material(
-                      color: c.badgeFill,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: widget.onSettings,
-                        customBorder: const CircleBorder(),
-                        child: SizedBox(
-                          width: 42.w.clamp(38.0, 48.0),
-                          height: 42.w.clamp(38.0, 48.0),
-                          child: Icon(
-                            Icons.settings_outlined,
-                            size: 21.sp,
-                            color: c.textPrimary,
+                  Positioned.fill(
+                    child: Obx(() {
+                      widget.history.chats.length; // rebuild on list changes
+                      final groups = widget.history.groups();
+                      return ListView(
+                        padding: EdgeInsets.fromLTRB(
+                          14.w,
+                          4.h,
+                          14.w,
+                          settingsSize + settingsBottom + 20.h,
+                        ),
+                        children: [
+                          if (groups.isEmpty)
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 14.w,
+                                vertical: 28.h,
+                              ),
+                              child: Text(
+                                (widget.history.query.value.isEmpty
+                                        ? ReflectStrings.noChatsYet
+                                        : ReflectStrings.noChatsMatch)
+                                    .tr,
+                                textAlign: TextAlign.center,
+                                style: textStyle.copyWith(
+                                  fontSize: 14.sp,
+                                  color: c.textSecondary,
+                                ),
+                              ),
+                            )
+                          else
+                            for (final g in groups) ...[
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(12.w, 14.h, 12.w, 6.h),
+                                child: Text(
+                                  g.titleKey.tr,
+                                  style: textStyle.copyWith(
+                                    fontSize: 12.5.sp,
+                                    fontWeight: FontWeight.w600,
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Material(
+                                color: c.raised,
+                                shape: SmoothRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16.r),
+                                  smoothness: 0.8,
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (var i = 0; i < g.chats.length; i++) ...[
+                                      if (i > 0)
+                                        Padding(
+                                          padding: EdgeInsetsDirectional.only(
+                                            start: 14.w,
+                                          ),
+                                          child: Container(
+                                            width: double.infinity,
+                                            height: 0.6,
+                                            color: c.divider,
+                                          ),
+                                        ),
+                                      _DrawerChatRow(
+                                        title: g.chats[i].title,
+                                        selected:
+                                            g.chats[i].id == widget.activeChatId,
+                                        palette: c,
+                                        onTap: () => widget.onOpen(g.chats[i].id),
+                                        onDelete: () =>
+                                            _confirmDelete(context, g.chats[i]),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                        ],
+                      );
+                    }),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: blurHeight,
+                    child: IgnorePointer(
+                      child: ProgressiveEdgeBlur(
+                        edge: ProgressiveBlurEdge.bottom,
+                        sigma: 16,
+                        curve: Curves.easeInOut,
+                        enabled: widget.blurEnabled,
+                        fallbackColor: c.background.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ),
+                  PositionedDirectional(
+                    start: 16.w,
+                    bottom: settingsBottom,
+                    child: Tooltip(
+                      message: ReflectStrings.reflectSettings.tr,
+                      child: Material(
+                        color: c.badgeFill,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: widget.onSettings,
+                          customBorder: const CircleBorder(),
+                          child: SizedBox(
+                            width: settingsSize,
+                            height: settingsSize,
+                            child: Icon(
+                              Icons.settings_rounded,
+                              size: 21.sp,
+                              color: c.textPrimary,
+                            ),
                           ),
                         ),
                       ),
